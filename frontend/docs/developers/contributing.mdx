@@ -1,136 +1,113 @@
 ---
 title: Contributing
-description: Set up a development checkout, run lint and tests, follow the settings registry rule, and open a pull request.
+description: "Set up a checkout, run the tests and open a pull request."
 ---
 
-Yunshu lives at [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu) and is licensed under Apache 2.0. By contributing you agree that your contributions are licensed the same way. This page covers the working loop; the repository's `CONTRIBUTING.md` and `AGENTS.md` are the short versions of the same rules.
+This page takes you from a fresh clone to a pull request.
 
-## Prerequisites
+You need a Mac with Apple Silicon. You also need [uv](https://github.com/astral-sh/uv), the only Python package manager the project uses, and [just](https://github.com/casey/just), a command runner.
 
-- A Mac with Apple Silicon and a native arm64 Python. Yunshu requires macOS.
-- Python 3.13 or newer.
-- [uv](https://github.com/astral-sh/uv), the only Python package manager the project uses.
-- [just](https://github.com/casey/just) as the command runner (`brew install just`).
-
-## Set up
+## Get a working checkout
 
 ```bash
 git clone https://github.com/YuhuanStudio/Yunshu.git
 cd Yunshu
 just setup
+uv run python -m tests.support.cpu_models
+just lint
+just test-unit
 ```
 
-`just setup` runs `uv sync --all-extras --dev`. For a lighter checkout, install only the extras you need:
+`just setup` installs Python 3.14 dependencies with every extra. The fourth line downloads the small vocabulary that the model tests use. None of these steps needs a model.
+
+To run the server from your checkout, point it at a local MLX model. It listens on `http://127.0.0.1:8000`.
 
 ```bash
-uv sync --extra vision        # mlx-vlm: VLMs, OCR, the Qwen3.5 family
-uv sync --extra audio         # mlx-audio: ASR, TTS and the Realtime voice cascade
-uv sync --extra omni          # mlx-vlm + torch: native Qwen3-Omni speech-to-speech
-uv sync --extra generation    # image generation
-uv sync --extra embeddings    # /v1/embeddings and /v1/rerank
+YUNSHU_MODEL=/path/to/mlx-model just dev
 ```
 
-Start a development server against a local MLX model:
+## Run the tests you need
 
 ```bash
-YUNSHU_MODEL=/path/to/mlx-model just dev    # uvicorn on 127.0.0.1:8000
-just dev-multi                              # multi-model mode, models in ./models
+uv run pytest tests/unit/test_settings.py -q
+just test-tier cpu
+uv run pytest tests/unit -q -n 4 --dist loadfile -m "not serial"
+uv run pytest tests/unit -q -m serial
 ```
 
-## The development loop
+- The first line runs one file.
+- `just test-tier` runs one group of the unit tests. `cpu` runs without MLX, `mlx` imports MLX, `e2e` starts the whole app, and `gpu` needs a real GPU or model.
+- `just test-unit` runs everything with 12 workers. On a Mac with little memory, use the last two lines instead.
 
-| Command | What it does |
-|---|---|
-| `just lint` | `ruff check` on `python/` and `tests/`, plus the mypy baseline gate |
-| `just format` | `ruff format` on `python/` and `tests/` |
-| `just test-unit` | the unit suite (`tests/`, integration tests excluded); needs no models |
-| `just test` | currently the same unit suite |
-| `just test-integration` | integration tests, which need real models or running services (opt-in) |
-| `just test-single tests/unit/test_settings.py` | one file |
+## Change the web pages
 
-A single test also runs with `uv run pytest tests/unit/test_settings.py -q`. The pytest configuration lives in `pyproject.toml`: strict `xfail`, asyncio auto mode, and the markers `gpu`, `integration` and `slow`.
+The web console and these documents live in `frontend/`. You need Node 22.18 or newer.
 
-Code style: Python 3.13, ruff-formatted with an 88-column line length and the lint rules `E, F, W, I, N, UP, B, SIM`. `just lint` is authoritative. Comments should explain the why (a hidden constraint, a subtle invariant, a workaround), not restate the code.
+```bash
+cd frontend
+corepack enable
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build
+pnpm exec playwright install chromium webkit
+pnpm test:browser
+```
 
-## Repository layout
+Texts exist in English, 繁體中文 and 简体中文. `pnpm test` fails when a language misses a text or a documentation link is broken.
 
-| Path | Contents |
-|---|---|
-| `python/yunshu_gateway/` | FastAPI gateway: routers, schemas, middleware, server-side tools |
-| `python/yunshu_engine/` | inference engine: serving paths, sampling, speculative decoding, prefix caches, kernels, the settings registry |
-| `python/yunshu_cli/` | the `yunshu` CLI |
-| `tests/` | `unit/`, `integration/` and `e2e/` tests |
-| `scripts/` | tooling: `gen_config_docs.py`, `dev/` (verification and release helpers), `vendor/`, `release/` |
-| `docs/` | reference guides |
-| `frontend/` | the web console, including these docs (`frontend/docs/`, MDX in three languages) |
+## Find your way around
 
-[Architecture](/docs/developers/architecture) explains how the packages fit together. The Metal kernels compile at runtime (`mx.fast.metal_kernel`), so there is no separate kernel build step.
+- `python/yunshu_engine/`: models, the round driver that serves every request, the prefix cache and kernels.
+- `python/yunshu_gateway/`: the APIs.
+- `python/yunshu_console/`: the process behind the web console. It never imports MLX.
+- `python/yunshu_cli/`: the `yunshu` command.
+- `python/yunshu_verify/`: the verification tool. It is not part of the installed package.
+- `tests/`, `scripts/`, `docs/`: tests, tools and reference notes.
 
-## The settings registry rule
+[Architecture](/docs/developers/architecture) shows how the parts fit together.
 
-Every `YUNSHU_*` setting is registered in `python/yunshu_engine/settings.py` and read with `settings.get(...)` or one of its typed getters. Code never reads `os.environ` or `getenv` for a `YUNSHU_*` name; a unit test enforces this.
+## Follow the project rules
 
-Adding a setting:
+Every `YUNSHU_*` setting is registered in `python/yunshu_engine/settings.py` and read through `settings.get(...)`. Code never reads it from `os.environ`. After you add or change one, regenerate both references:
 
-1. Add one `_add(...)` line to `settings.py` with the name, type, default, a one-line description and a category.
-2. Read it through `settings.get("YUNSHU_<NAME>")` where it is used.
-3. Regenerate the reference and commit the result:
+```bash
+uv run python scripts/gen_config_docs.py
+PYTHONPATH=python uv run python frontend/scripts/gen_docs_config.py
+```
 
-   ```bash
-   uv run python scripts/gen_config_docs.py
-   uv run python scripts/gen_config_docs.py --check    # CI-style check that it is current
-   ```
+The other rules:
 
-4. If the setting changes a default, an API or a CLI behavior, note it in the Unreleased section of `CHANGELOG.md`, with migration steps when users must act.
+- Every model runs on one path, the round driver, on one MLX thread. Do not add a second generation loop.
+- A change to kernels, caches or scheduling must pass the [quality check](/docs/developers/verification).
+- An option that lowers answer quality is never the default.
+- A bug fix comes with a test that fails without the fix.
+- A change that users notice goes into `CHANGELOG.md`.
+- Code copied or adapted from another project is [recorded](/docs/developers/upstream-tracking).
 
-Values resolve, highest precedence first, from `yunshu serve --set KEY=VALUE` and the typed `serve` flags, then the process environment, then the config file (`~/.yunshu/config.toml`, written by `yunshu config set`), then the registered default. `yunshu config` prints the effective value and where it came from.
+## Open a pull request
 
-### Experimental flags are temporary
+```bash
+just format
+just lint
+uv run scripts/dev/yunshu-verify preflight --base main --cand HEAD
+```
 
-A setting can be marked `stability="experimental"`. Each one must name the measurement that will decide it (`decide=`) and when it was added (`added=`), and at most eight may exist at once. Once measured, the winner becomes the default and both the flag and the losing code path are deleted. Only **lossless** optimizations (layouts, kernels, schedulers, anything that leaves output unchanged) may replace a default this way; an opt-out can stay when it has real value. **Lossy** options (KV int8, weight quantization, anything that changes output quality) are stable user options with a lossless default, and a benchmark alone never makes them the default.
+`preflight` lists the Python modules you changed that no unit test covers. It runs no tests and needs no GPU.
 
-## Hot-path changes
-
-Performance work is judged end to end. A faster isolated kernel is not enough: a change to the hot path needs a same-checkpoint comparison of output (token-identical, or within a stated tolerance) and of the measured effect on time to first token, decode speed or prefix reuse. [Verification](/docs/developers/verification) describes the tooling.
-
-## Commits and pull requests
-
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) form:
 
 ```text
 feat(cli): add `yunshu pull` subcommand
 fix(gateway): correct streaming SSE keepalive interval
-docs(readme): clarify non-goals
 ```
 
-Open a pull request against `main` that says what changed and why, with the output of `just test-unit`. Include a benchmark comparison only when the change touches the hot path. Review expectations:
+Open the pull request against `main` and fill in the template. Say what changes for the user, what you ran and what you did not check. If an AI tool helped, say so, and read the result yourself.
 
-- Keep changes focused and describe the user-visible before and after.
-- A bug fix needs a regression test that fails without the fix.
-- Record what you ran and anything you did not verify. Documentation-only changes do not need model benchmarks.
-- Disclose AI assistance and review the result yourself, including sources and license notices.
-- Large architecture changes go through a short RFC first.
+GitHub checks lint, types, the web console and the package on each pull request. It does not run the Python unit tests there, so run `just test-unit` yourself.
 
-## Public documentation checks
+For a large change, write a [proposal](/docs/developers/roadmap) first. Your contribution is licensed under Apache 2.0.
 
-If you change documented behavior, these checks keep the docs and the code in agreement:
-
-```bash
-uv run pytest tests/unit/test_public_docs.py tests/unit/test_doc_source_consistency.py -q
-uv run python scripts/gen_config_docs.py --check
-uv run python scripts/dev/api_coverage.py
-```
-
-`scripts/dev/ci-local <commit-sha>` reproduces the release build checks in a clean Python 3.13 checkout without using a model: lint, format, mypy, the unit tests, the package build, `twine` validation and a wheel-install smoke test.
-
-## Scope
-
-Yunshu is a single-node inference engine. Distributed or multi-node serving and a multi-tenant control plane are out of scope. Single-node decoding and optimization work (speculative decoding, constrained decoding, quantization, caching, kernels) is in scope and welcome, as is compatibility work that makes real clients behave as they do against the vendor APIs.
-
-## Related
+## Next
 
 - [Architecture](/docs/developers/architecture)
-- [Verification](/docs/developers/verification)
-- [Release gate](/docs/developers/release-gate)
-- [Upstream tracking](/docs/developers/upstream-tracking)
-- [Configuration](/docs/guides/configuration)
+- [Check a change](/docs/developers/verification)

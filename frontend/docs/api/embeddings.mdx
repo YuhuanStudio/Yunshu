@@ -1,194 +1,127 @@
 ---
 title: Embeddings
-description: The OpenAI embeddings endpoint for text and multimodal embedding models, plus the vLLM-style pooling endpoint that returns raw pooled vectors.
+description: Turn text, and with some models pictures and sound, into vectors for search.
 ---
 
-`POST /v1/embeddings` follows the OpenAI embeddings format: you send text (or token ids) and get one vector per input. With a multimodal embedding checkpoint the same route also embeds images, audio and video. `POST /v1/pooling` is the vLLM-style companion that returns pooled hidden states without normalization.
+`POST /v1/embeddings` turns text into vectors, lists of numbers you can compare to find similar meaning. It follows OpenAI's embeddings API.
 
-Embedding models are separate checkpoints from chat models. In multi-model mode name the embedder in `model`; in single-model mode the loaded model has to be the embedder. `GET /v1/models` shows `yunshu.kind: "embedding"` and the vector size under `yunshu.embeddings`.
+You need an embedding model such as Qwen3-Embedding. A chat model is not a good substitute. If you serve several models, `model` picks one. Keys work as on [every route](/docs/api/overview).
 
 <Endpoint method="POST" path="/v1/embeddings" />
 <Endpoint method="POST" path="/v1/pooling" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. See [API overview](/docs/api/overview).
-</Callout>
-
-## Request
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `model` | string | yes | Embedding model id. | supported |
-| `input` | string, array of strings, array of integers, array of integer arrays, or array of objects | yes (or `messages`) | Text to embed. A string array embeds each string. An integer array is one text given as token ids; an array of integer arrays is several. Objects (`{"text": ..., "image": ...}`) are for multimodal embedders. | supported |
-| `messages` | array | no | vLLM-style chat messages holding text, `image_url`, `input_audio`, `audio_url` or `video` parts, turned into one multimodal item. Use instead of `input`, not with it. | extension |
-| `encoding_format` | string | no | `float` (default) or `base64` (little-endian float32 packed, then base64). | supported |
-| `dimensions` | integer | no | `1` to `8192`. Truncates the vector to this many leading values and re-normalizes it (Matryoshka style). Asking for more than the model's native size is a `400`. | supported |
-| `pooling_type` | string | no | `MEAN`, `CLS` or `LAST` (case-insensitive). Overrides the model's own pooling. Applies to text models that can pool; the result is L2-normalized. | extension |
-| `instruction` | string | no | Text models: prefixed to every input as `instruction`, a newline, then the text. Multimodal models: passed to the embedder as its instruction. | extension |
-| `task` | string | no | Multimodal embedders only: the embedder's task name. An unknown task is a `400`. | extension |
-| `user` | string | no | Accepted for compatibility. | accepted and ignored |
-
-Limits: at most 2048 inputs per request and 65536 characters per text. Lists must be homogeneous (all strings, or all token ids, or all token-id lists). Empty and whitespace-only inputs are rejected.
-
-Vectors are L2-normalized unless the model returns something else; non-finite values are replaced by `0`.
-
-## Examples
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+## Try it
 
 ```bash
 curl http://localhost:8000/v1/embeddings \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-local" \
-  -d '{
-    "model": "Qwen/Qwen3-Embedding-0.6B",
-    "input": ["How do I reset my password?", "Password reset steps"],
-    "dimensions": 256
-  }'
+  -d '{"model": "Qwen3-Embedding-0.6B", "input": ["reset my password", "password reset steps"]}'
 ```
 
-</Tab>
-<Tab value="Python">
+```json
+{ "object": "list",
+  "data": [ { "object": "embedding", "index": 0, "embedding": [0.012, -0.045, ...] },
+            { "object": "embedding", "index": 1, "embedding": [0.010, -0.039, ...] } ],
+  "model": "Qwen3-Embedding-0.6B",
+  "usage": { "prompt_tokens": 7, "total_tokens": 7 } }
+```
+
+The same with the OpenAI library. The vectors have length 1, so their dot product is the cosine similarity.
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-resp = client.embeddings.create(
-    model="Qwen/Qwen3-Embedding-0.6B",
-    input=["How do I reset my password?", "Password reset steps"],
-    dimensions=256,
+reply = client.embeddings.create(
+    model="Qwen3-Embedding-0.6B", input=["reset my password", "password reset steps"]
 )
-a, b = (d.embedding for d in resp.data)
-print(len(a), sum(x * y for x, y in zip(a, b)))  # cosine, since vectors are unit length
-print(resp.usage.total_tokens)
+a, b = (d.embedding for d in reply.data)
+print(sum(x * y for x, y in zip(a, b)))  # cosine similarity
 ```
 
-</Tab>
-<Tab value="JavaScript">
+## Request fields
 
-```ts
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
-
-const resp = await client.embeddings.create({
-  model: "Qwen/Qwen3-Embedding-0.6B",
-  input: ["How do I reset my password?", "Password reset steps"],
-  dimensions: 256,
-});
-console.log(resp.data[0].embedding.length);
-```
-
-</Tab>
-</Tabs>
-
-### Multimodal input
-
-With a multimodal embedding model each `input` item is a string or an object with `text`, `image`, `audio` or `video` keys (at least one). Images are URLs or data URIs.
-
-```bash
-curl http://localhost:8000/v1/embeddings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "Qwen3-VL-Embedding",
-    "input": [
-      {"text": "a red bicycle"},
-      {"image": "data:image/png;base64,iVBORw0KGgo..."},
-      {"text": "a red bicycle", "image": "https://example.com/bike.jpg"}
-    ]
-  }'
-```
-
-The chat-message form puts media in order inside one item:
-
-```json
-{
-  "model": "Qwen3-VL-Embedding",
-  "messages": [
-    {"role": "user", "content": [
-      {"type": "text", "text": "a red bicycle"},
-      {"type": "image_url", "image_url": {"url": "https://example.com/bike.jpg"}}
-    ]}
-  ]
-}
-```
-
-Text-only embedding models reject object items and `messages` with a `400`.
-
-## Response
-
-```json
-{
-  "object": "list",
-  "data": [
-    { "object": "embedding", "index": 0, "embedding": [0.0123, -0.0456, 0.0789] },
-    { "object": "embedding", "index": 1, "embedding": [0.0101, -0.0399, 0.0812] }
-  ],
-  "model": "Qwen/Qwen3-Embedding-0.6B",
-  "usage": { "prompt_tokens": 11, "total_tokens": 11 }
-}
-```
-
-The vectors above are shortened; real vectors have the model's full dimension (or `dimensions`). With `encoding_format: "base64"`, `embedding` is a base64 string instead of an array. For text models `usage` counts the input tokens, special tokens excluded. For multimodal models it is the token count the embedder reports, or the number of items when it does not.
-
-## Pooling
-
-`POST /v1/pooling` returns the pooled hidden state of each input, not normalized, for tools that do their own post-processing.
-
-| Parameter | Type | Required | Description |
+| Field | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `model` | string | yes | Embedding model id. |
-| `input` | string or array of strings | yes | Up to 2048 texts of at most 8192 characters. |
-| `pooling_type` | string | no | `CLS` (default), `MEAN` or `LAST`. |
-| `encoding_format` | string | no | `float` (default) or `base64`. |
+| `model` | string | required | The embedding model. |
+| `input` | string or list | required | One text, a list of texts, token ids, or objects for media. |
+| `messages` | list | none | Chat-style content for one vector. Use it instead of `input`. |
+| `encoding_format` | string | `float` | `base64` packs the numbers as 32-bit floats. |
+| `dimensions` | integer | full size | `1` to `8192`. Keeps the first numbers and rescales to length 1. |
+| `pooling_type` | string | model's own | `MEAN`, `CLS` or `LAST`, how token vectors become one. Text models only. |
+| `instruction` | string | none | A task instruction. Text models get it on a line before each input. |
+| `task` | string | none | A task name, for media models that define them. |
+| `user` | string | none | Accepted and ignored. |
+
+Limits: 2048 inputs, and 65536 characters per text. A list holds one kind of item. Empty texts are refused. Other fields are ignored.
+
+`dimensions` gives good vectors only with models trained for shortening. Asking for more than the model's size answers `400`.
+
+## Embed pictures, sound and video
+
+With a model such as EmbeddingGemma 2 or Qwen3-VL-Embedding, an input can be an object with `text`, `image`, `audio` or `video`.
+
+```json
+{ "model": "embeddinggemma-2-bf16",
+  "input": [ { "text": "a red bicycle" }, { "image": "data:image/png;base64,iVBORw0KGgo..." } ] }
+```
+
+`messages` keeps text and media in order inside one item. Parts can be `text`, `image_url`, `input_audio`, `audio_url` or `video` with a `frames` list.
+
+```json
+{ "model": "embeddinggemma-2-bf16",
+  "messages": [ { "role": "user", "content": [
+    { "type": "text", "text": "a red bicycle" },
+    { "type": "image_url", "image_url": { "url": "data:image/png;base64,iVBORw0KGgo..." } } ] } ] }
+```
+
+A text-only model answers `400` to media.
+
+## What you get back
+
+- `data`: one item per input, in order. `embedding` is a list of numbers, or a string with `base64`.
+- `model`: the model you asked for.
+- `usage`: the number of tokens. For media models that do not count tokens, it is the number of inputs.
+
+There is no streaming.
+
+## Get vectors that are not rescaled
+
+`POST /v1/pooling` returns each input's vector without rescaling. It is also served at `/pooling`.
 
 ```bash
 curl http://localhost:8000/v1/pooling \
   -H "Content-Type: application/json" \
-  -d '{"model": "Qwen/Qwen3-Embedding-0.6B", "input": "hello", "pooling_type": "LAST"}'
+  -d '{"model": "Qwen3-Embedding-0.6B", "input": "hello", "pooling_type": "LAST"}'
 ```
 
 ```json
-{
-  "object": "list",
-  "data": [{ "object": "pooling", "index": 0, "data": [0.52, -1.31, 0.07] }],
-  "model": "Qwen/Qwen3-Embedding-0.6B",
-  "usage": { "prompt_tokens": 2, "total_tokens": 2 }
-}
+{ "object": "list", "data": [ { "object": "pooling", "index": 0, "data": [0.52, -1.31, ...] } ],
+  "model": "Qwen3-Embedding-0.6B", "usage": { "prompt_tokens": 2, "total_tokens": 2 } }
 ```
 
-Multimodal embedding models are not served by `POST /v1/pooling` (`400`); use `POST /v1/embeddings` for them. A model that cannot produce embeddings (for example a hybrid chat architecture) answers `400` with a message that says so.
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `model` | string | required | The model. |
+| `input` | string or list | required | Up to 2048 texts of 8192 characters. |
+| `pooling_type` | string | `CLS` | `CLS`, `MEAN` or `LAST`. |
+| `encoding_format` | string | `float` | `float` or `base64`. |
+| `task` | string | none | `embed`, `token_embed` or `token_classify`. |
+
+`task: "embed"` returns the model's normal embedding. `token_embed` and `token_classify` return one result per token. They need a model with the matching head, such as BGE-M3. They take at most 32 texts and only `float`, and `token_embed` takes at most 32768 characters in all. Media models are not served here.
 
 ## Errors
 
 | Status | When |
 | --- | --- |
-| 400 | Validation failures (empty input, mixed list types, `encoding_format` or `pooling_type` out of range, too many inputs, `dimensions` over the native size); media sent to a text-only embedder; a bad `task`. |
-| 401 | Token configured and missing or wrong. |
-| 404 | The embedding model is not found. |
-| 422 | A list entry is empty, or a token-id list holds a non-integer. |
-| 507 | Out of GPU memory. |
-| 500 | Embedding generation failed (`server_error`). |
+| `400` | An invalid field, too many or too long inputs, media for a text model, or a model that cannot embed. |
+| `404` | The model is not found. |
+| `422` | A media item has no usable content. |
+| `503` | The model failed to load. |
+| `507` | Not enough memory. |
 
-## Support
+## Next
 
-| Feature | Status |
-| --- | --- |
-| String, string-array and token-id input | <Support status="supported">supported</Support> |
-| `encoding_format` `float` and `base64` | <Support status="supported">supported</Support> |
-| `dimensions` (truncate and re-normalize) | <Support status="supported">supported</Support> |
-| Multimodal input (image, audio, video) | <Support status="partial">multimodal embedding models only</Support> |
-| `pooling_type`, `instruction`, `task`, `messages` | <Support status="extension">extension</Support> |
-| A chat model used as an embedder | <Support status="partial">falls back to mean-pooled hidden states, which are not trained for retrieval; load an embedding checkpoint instead</Support> |
-| `user` | <Support status="unsupported">accepted and ignored</Support> |
-| Embeddings on the Neural Engine | <Support status="partial">opt-in with `YUNSHU_AUX_PLACEMENT=embedding=ane` for BERT / XLM-R embedding checkpoints (native runtime, no Core ML); see [Configuration](/docs/guides/configuration)</Support> |
-
-## Related
-
-- [Rerank and scoring](/docs/api/rerank)
+- [Rerank and score](/docs/api/rerank)
 - [Models](/docs/api/models)
-- [Model support](/docs/guides/model-support)
-- [Ollama layer](/docs/api/ollama)

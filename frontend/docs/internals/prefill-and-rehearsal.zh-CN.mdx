@@ -1,36 +1,52 @@
 ---
-title: 预填与回复重用
-description: 提示区块、精确检查点与解码缓存如何影响下一轮。
+title: 预填与回复复用
+description: 提示词怎样分段读入，以及 Yunshu 怎样处理写完的回复，让下一回合更快开始。
 ---
 
-`YUNSHU_NEXT_TURN_PREFILL=decode` 会重用已完成回复的缓存。下一轮重送对话时，只需预填新消息。如果需要冷预填的运算结果，请改用其他重用模式。
+预填（prefill）就是模型读你的提示词。长提示词分段读，让正在写的回复不会停住。回复写完后，Yunshu 保留它的状态，下一回合就不用重读。
 
-## 预填
+## 分段读提示词
 
-Qwen3.5 packed layer 与 NAX 设备上的 Flash-Next 在每个提示切点使用相同运算。提示片段与检查点落在绝对 64-token 边界。其他家族使用一般预填网格，不安装切分不变内核。
+开始时每段 512 个 token。超过第 16,384 个位置后，提示词按 2,048 个 token 一块来读。有其他回复正在解码时，一步最多读 512 个 token，读取和解码的步骤交替进行。
 
-- `YUNSHU_PREFILL_MATMUL` 选择预填投影实作。
-- `YUNSHU_PREFILL_ATTENTION` 选择注意力实作。
-- `YUNSHU_PREFILL_GDN=step` 是默认的逐步 fp32 递回。`chunked` 使用补齐区块更新，`off` 停用切分不变路径。
+多个等待中的提示词可以共用一步。短得多的提示词可能排到长提示词前面。
 
-实作位于 `python/yunshu_engine/kernels/`。M5 需要 macOS 26.2 以上才能使用 NAX。`yunshu doctor` 会回报是否可用。
+## 切在哪里都算出同样的结果
 
-## 回复重用模式
+运算切法不同，舍入结果可能不同。缓存过的提示词接着读时，切点会落在别处，这就有影响。
 
-| `YUNSHU_NEXT_TURN_PREFILL` | 行为 |
+Qwen3.5 layer，以及在带 Apple NAX 单元的 GPU 上的 Qwen4，会使用**切分不变**的预填：检查点和切点都落在 64 个 token 的倍数上，运算结果不受切点位置影响。Qwen4 的这一点只关乎切点放在哪里，不承诺逐位一致。其他模型家族按原来的网格读。
+
+NAX 内核需要 M5 和足够新的 macOS。`yunshu doctor` 会告诉你能否使用。
+
+| 设置 | 默认值 | 可选值 |
+|---|---|---|
+| `YUNSHU_PREFILL_MATMUL` | `stock` | `stock`、`lane` |
+| `YUNSHU_PREFILL_ATTENTION` | `tile` | `tile`、`stock`（关闭切分不变预填） |
+| `YUNSHU_PREFILL_GDN` | `step` | `step`、`chunked`、`off`（关闭切分不变预填） |
+
+## 写完的回复怎样处理
+
+由 `YUNSHU_NEXT_TURN_PREFILL` 决定。
+
+| 值 | 下一回合复用什么 |
 |---|---|
-| `decode`（默认） | 保留回复的解码缓存，下一轮直接接续。解码与预填运算不同，数值可能与冷重算不同。完全相同的重试可还原该轮起点。 |
-| `stride` | 闲置时按完整对齐区块预填渲染后的回复，存储精确检查点；下一请求计算余下部分。 |
-| `exact` | 重新预填回复，比重用解码缓存慢。 |
-| `boundary` | 在回复末端切分并预演；未支持的配置可能与冷预填有不同舍入。 |
-| `off` | 停用回复重用与预演。 |
+| `decode`（默认） | 直接沿用写出回复的那份缓存 |
+| `stride` | 空闲时重读回复存下的检查点，读到某个 64 token 边界 |
+| `exact` | 同上，但读完整个回复 |
+| `boundary` | 同上，在助手回合末尾切开 |
+| `off` | 不复用回复 |
 
-预演在 `YUNSHU_NEXT_TURN_DELAY_S`（默认 0.3 秒）后开始。相符请求可接手进行中的工作，不同请求在可抢占边界取消它。预演只适用于符合条件的纯文字回复，不处理媒体、工具与受限输出。它需要闲置 GPU 工作和另一个检查点。请见 `python/yunshu_engine/next_turn.py`。
+用 `decode` 时，后续提问只需读你的新消息。解码和读取的运算方式不同，所以数值上可能和全部重读不一样。在意的话选 `stride`，代价是你看回答时 GPU 还在工作。
 
-## 闲置驻留
+另外三种是在引擎空闲时重读回复，回复结束 `YUNSHU_NEXT_TURN_DELAY_S`（0.3）秒后开始。续接同一段对话的请求会直接接手进行中的工作，其他请求会让它在下一个分段边界停下。只有 16 到 4,096 个 token 的纯文本回复会这样重读，不含多媒体、工具和约束输出。
 
-微小的心跳在请求后三十秒维持已锁定权重驻留，这台 Mac 有余裕时可更久；它不提高 wired-memory 上限。内存压力或交换量增加时会释放保留空间。`YUNSHU_PREFILL_BUFFER_CACHE_GB` 控制已释放缓冲区池，自动上限为 1 GiB。
+## 代码在哪里
 
-## 验证
+`blocks/span.py` 决定切点，`round_driver/driver.py` 安排步骤，`next_turn.py` 是回复重读的规则，`kernels/` 是 GPU 内核。
 
-品质比较请见[验证](/docs/developers/verification)。存储方式请见[前缀缓存](/docs/internals/prefix-cache)，验证窗口请见[推测解码](/docs/internals/speculative-decoding)。
+## 相关页面
+
+- [前缀缓存](/docs/internals/prefix-cache)
+- [Round driver](/docs/developers/round-driver)
+- [内存](/docs/internals/memory)

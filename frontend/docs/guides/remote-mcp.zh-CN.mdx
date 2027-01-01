@@ -1,38 +1,185 @@
 ---
 title: 远程 MCP 服务器
-description: 让 Yunshu 连接需要登录的工具服务器，供模型使用。
+description: 让 Yunshu 连上网络上的工具服务，登录一次之后，模型就能使用它们的工具。
 ---
+
+MCP 服务器是给模型提供工具的服务，比如读你的文档或帮你画图。这一页教你把 Yunshu 接上一个这样的服务、登录一次，然后在控制台或自己的程序里使用它的工具。MCP（Model Context Protocol）是这些服务通用的通信格式。
+
+## 连上一个服务器
+
+把名称和地址换成你要用的服务。
 
 ```bash
 yunshu mcp add design https://mcp.example.com/mcp
-yunshu mcp login design      # opens the browser and shows the link
+yunshu mcp login design
 yunshu mcp status
-yunshu mcp logout design
 ```
 
-Yunshu 会自己找到登录页，令牌存放在 `~/.yunshu/mcp/`（仅你可读）并自动续期。运行中的服务器几秒内生效。服务器本身不会打开浏览器：登录之前状态是 `auth_required`，并给出要运行的命令。
+第二条命令会打开浏览器。第三条命令会显示 `design  connected`，以及服务器提供几个工具。Yunshu 把登录信息存在 `~/.yunshu/mcp/`，只有你能读取，到期前会自动续期。运行中的服务器几秒内就能发现变化。服务器自己不会打开浏览器。
 
-控制台的**设置 → MCP** 做同样的事：添加、登录、决定哪些工具可以不询问就运行。
+## 在控制台做同样的事
 
-## 从其他机器登录
+1. 打开**设置 → MCP**，点**添加服务器**。
+2. 输入名称和地址，点**保存**。
+3. 点**登录**，再点**打开登录页面**。
+4. 在服务器的菜单里打开**工具与授权**。**提供给模型**决定模型能看到哪些工具，**不用问就运行**决定哪些工具不用你同意就能运行。
 
-链接可以在任何设备上打开。通过 SSH，或没有人能回答问题时，用：
+## 从另一台机器登录
+
+登录链接在任何设备上都能打开。如果你通过 SSH 工作，或者命令由无人回答问题的脚本运行，就把登录拆成两步。
 
 ```bash
 yunshu mcp login design --link
 pbpaste | yunshu mcp login design --finish
 ```
 
-同意之后，浏览器会停在打不开的 `127.0.0.1` 地址。复制那个地址，在十分钟内交给第二条命令。
+你同意授权后，浏览器会停在一个打不开的 `127.0.0.1` 页面，这是正常的。复制整个地址，在十分钟内运行第二条命令。
 
-## 在请求里使用
+## 哪些工具不用问就会运行
 
-| API | 字段 |
+服务器配置里有两个列表。`allowed_tools` 是模型能看到的工具，不写就是全部提供。`auto_approve` 是不用问你就能运行的工具，默认是空的。其他工具怎么处理，取决于你从哪里调用：
+
+| 从哪里使用 | 不在 `auto_approve` 里的工具 |
 |---|---|
-| Responses | `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]` |
-| Messages | `"mcp_servers":[{"type":"url","name":"design"}]` |
-| Chat Completions | `"mcp_servers":["design"]` |
+| 控制台对话，用 `@` 指定服务器 | 问你**允许**还是**拒绝** |
+| 控制台对话，开着服务器，API 格式为 Chat Completions 或 Anthropic Messages | 不提供给模型 |
+| 控制台对话，开着服务器，API 格式为 Responses | 问你 |
+| `/v1/responses` 加 `"require_approval": "never"` | 返回批准请求 |
+| `/v1/chat/completions`、`/v1/messages` | 不提供，回答里会说明 |
 
-需要管理密钥；没有设置任何密钥时，只能在这台 Mac 上用。Responses 在执行工具前会询问，除非工具在该服务器的 `auto_approve` 列表里；Chat Completions 和 Messages 只提供列表上的工具。在对话中为当前对话开启服务器即可。
+在 `/v1/responses` 省略 `require_approval` 时，每个工具都会询问，列表里的也一样。请求永远无法放宽你的列表。
 
-让模型发给远程服务器的内容会离开这台 Mac，也可能在你的账号上产生费用。详见 [MCP](/docs/api/mcp)。
+服务器设置了令牌或 API 密钥之后，需要管理员密钥才能使用这些服务器。两者都没有时，只有这台 Mac 能用。
+
+## 示例：做图片和视频
+
+这里用一个远程服务器从头走一遍：做图片和视频的 Kling AI（可灵 AI）。它只是示例，任何遵循 MCP 规范的服务器配置方式都相同。
+
+<Callout type="warn">你的提示词会发送给那个服务。每做一张图或一段视频，都会消耗你自己在那边账号的积分。</Callout>
+
+### 1. 添加服务器并登录
+
+使用 `https://kling.ai/mcp/plugin`。账号在中国大陆站的话，改用 `https://klingai.com/mcp/plugin`。两个站的账号不互通。
+
+```bash
+yunshu mcp add kling https://kling.ai/mcp/plugin
+yunshu mcp login kling      # opens the browser
+yunshu mcp status           # shows "kling  connected" and the number of tools
+```
+
+如果浏览器在另一台设备上，用下面两条命令代替 `yunshu mcp login kling`。
+
+```bash
+yunshu mcp login kling --link
+pbpaste | yunshu mcp login kling --finish
+```
+
+### 2. 选择工具
+
+打开 `~/.yunshu/mcp.json`，把条目补全。前两个列表也可以在**工具与授权**里设置。工具名称由服务决定，请在那里核对。
+
+```json
+{
+  "mcpServers": {
+    "kling": {
+      "url": "https://kling.ai/mcp/plugin",
+      "allowed_tools": ["who_am_i", "text_to_image", "text_to_video", "query_tasks"],
+      "auto_approve": ["who_am_i", "query_tasks"],
+      "min_interval_s": {"query_tasks": 15}
+    }
+  }
+}
+```
+
+这样配置后，模型可以自己查账号信息和任务进度，要做图片或视频时会先问你。`min_interval_s` 让进度查询至少间隔 15 秒。
+
+### 3. 在控制台对话中使用
+
+1. 开一个对话，输入 `@`，选 `kling`。
+2. 写下你要的东西，例如：画一张小木头机器人给植物浇水的图，完成后给我地址。
+3. 模型要做图时，点**允许**。
+
+用 `@` 指定服务器时，那条消息会走 Responses 格式，才能向你询问。输入框里的 **MCP 服务器**按钮也能开启服务器。用按钮的话，请把 **API 格式**设为 Responses，否则需要同意的工具不会提供给模型。
+
+如果服务器设置了 API 密钥，先把管理员密钥填到**设置 → 引擎连接 → 访问令牌**。
+
+### 4. 通过 Responses API 使用
+
+带上 `require_approval: "never"`，`auto_approve` 里的工具才会自动运行。服务器有令牌或密钥时，加上 `-H "Authorization: Bearer $YUNSHU_API_KEY"`，使用管理员密钥。下面的请求也一样。
+
+```bash
+curl -s http://127.0.0.1:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "input": "Make one picture of a small wooden robot watering a plant, 1k, 1:1. Give me its address when it is finished.",
+    "tools": [{"type": "mcp", "server_label": "kling", "require_approval": "never"}]
+  }'
+```
+
+模型要做图时，回复里会有一个 `mcp_approval_request` 条目，它的 `id` 类似 `mcpr_...`。此时还没有发出任何东西，也不会扣积分。用回复的 `id` 和这个条目的 `id` 来批准。
+
+```bash
+curl -s http://127.0.0.1:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "previous_response_id": "resp_...",
+    "input": [{"type": "mcp_approval_response", "approval_request_id": "mcpr_...", "approve": true}],
+    "tools": [{"type": "mcp", "server_label": "kling", "require_approval": "never"}]
+  }'
+```
+
+要一起重新发送同样的 `tools`。要拒绝就发送 `"approve": false`。
+
+### 5. 或用 Chat Completions、Messages 让它自己跑
+
+这两种 API 没法询问你。模型只能拿到 `auto_approve` 里的工具，所以按上面的配置它做不出任何东西。要让它能做，就把两个生成工具加进列表。加了之后模型可以不经询问消耗积分。
+
+```json
+"auto_approve": ["who_am_i", "query_tasks", "text_to_image", "text_to_video"]
+```
+
+```bash
+curl -s http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "mcp_servers": ["kling"],
+    "messages": [{"role": "user", "content": "Make one picture of a small wooden robot watering a plant, 1k, 1:1. Give me its address when it is finished."}]
+  }'
+```
+
+或用 Anthropic SDK 流式接收回复：
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(base_url="http://127.0.0.1:8000", api_key="local")
+with client.messages.stream(
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
+    max_tokens=6000,
+    messages=[{"role": "user", "content": "Make a 3 second video: a wooden robot waters a plant."}],
+    extra_body={"mcp_servers": [{"type": "url", "name": "kling"}]},
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+### 你会得到什么
+
+模型先读取账号的可用选项，提交任务，拿到任务编号。Yunshu 会在两次查询之间等待，状态变化时才把结果交给模型，每次查询最多等四分钟。回复最后是结果的地址。如果任务还没完成，稍后在同一个对话里再问一次。
+
+服务器的完整回复：Chat Completions 在 `x_yunshu.mcp`，Responses 在 `mcp_call` 条目，Messages 在 `mcp_tool_result` 区块。地址属于该服务，可能会过期，想保留的请先下载。这类请求做出的图片像这样：
+
+![小木头机器人给植物浇水](../images/kling-robot.jpg)
+
+## 退出登录、移除与注意事项
+
+`yunshu mcp logout design` 退出登录，`yunshu mcp remove design` 移除服务器。模型发给远程服务器的内容会离开这台 Mac，也可能让你在那边的账号产生费用。配置里已经有固定 `Authorization` 请求头的服务器不需要登录。
+
+## 下一步
+
+- [MCP 参考](/docs/api/mcp)：服务器条目的全部配置
+- [验证与 API 密钥](/docs/guides/auth-and-keys)
+- [编程代理](/docs/guides/agents)

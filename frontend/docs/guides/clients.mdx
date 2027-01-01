@@ -1,32 +1,39 @@
 ---
 title: Connecting clients
-description: Point the OpenAI and Anthropic SDKs, curl, Open WebUI and coding agents at a local Yunshu server, and check that the server is healthy.
+description: Point your app or library at a Yunshu server on your Mac and check that it answers.
 ---
 
-Yunshu speaks the OpenAI API under `/v1` and the Anthropic Messages API at `/v1/messages`. Anything that lets you set a base URL can use it.
+Yunshu answers the same requests as the OpenAI and Anthropic services. Any app or library that lets you change the server address can use your Mac instead.
 
-| | Value |
+## Start a server
+
+```sh runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+Keep this terminal open. The server listens on `http://127.0.0.1:8000`, on this Mac only.
+
+## What to type into a client
+
+| Field | Value |
 |---|---|
 | OpenAI base URL | `http://127.0.0.1:8000/v1` |
-| Anthropic base URL | `http://127.0.0.1:8000` (the SDK appends `/v1/messages`) |
-| API key | any string, unless the server has a token or API keys (then that credential) |
-| Model name | single-model mode (`yunshu serve -m ...`): any name maps to the served model. Multi-model mode (`--models-dir`): use an id from `GET /v1/models` |
+| Anthropic base URL | `http://127.0.0.1:8000` |
+| API key | any text, or your token or key if the server has one |
+| Model name | any name with one model. With `--models-dir`, an id from `GET /v1/models` |
 
-With `--auth-token`, the key is accepted as `Authorization: Bearer <token>` (OpenAI clients) or `x-api-key: <token>` (Anthropic clients). See [Authentication and API keys](/docs/guides/auth-and-keys).
+The Anthropic address has no `/v1`, because the library adds it.
 
-<Callout type="warn">
-`yunshu serve` binds `127.0.0.1` by default. To reach it from another machine or from a Docker container, start it with `--host 0.0.0.0 --auth-token <secret>`. Without a token or an API key the server refuses to start on a non-loopback host (`--allow-unauthenticated` overrides this).
-</Callout>
+## Send a request
 
-## Call the server
-
-<Tabs items={["curl", "OpenAI Python", "OpenAI JavaScript", "Anthropic Python"]}>
+<Tabs items={["curl", "OpenAI Python", "OpenAI JavaScript", "Anthropic Python", "Anthropic JavaScript"]}>
 <Tab value="curl">
 
 ```bash
 curl http://127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model": "local", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
 </Tab>
@@ -37,10 +44,8 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
 r = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-    # Passed to chat templates that support it.
-    extra_body={"reasoning_effort": "medium"},
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
+    messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.choices[0].message.content)
 ```
@@ -53,7 +58,7 @@ import OpenAI from "openai";
 
 const client = new OpenAI({ baseURL: "http://127.0.0.1:8000/v1", apiKey: "local" });
 const r = await client.chat.completions.create({
-  model: "local",
+  model: "mlx-community/Qwen3.5-9B-MLX-4bit",
   messages: [{ role: "user", content: "Hello" }],
 });
 console.log(r.choices[0].message.content);
@@ -67,7 +72,7 @@ import anthropic
 
 client = anthropic.Anthropic(base_url="http://127.0.0.1:8000", api_key="local")
 msg = client.messages.create(
-    model="local",
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
     max_tokens=512,
     messages=[{"role": "user", "content": "Hello"}],
 )
@@ -75,111 +80,83 @@ print(msg.content[-1].text)
 ```
 
 </Tab>
-</Tabs>
+<Tab value="Anthropic JavaScript">
 
-Streaming, tools, `response_format` (JSON schema), `stop`, `logprobs` and `seed` are supported; see [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses) and [Messages](/docs/api/messages). Thinking output of reasoning models streams separately from the answer, in `delta.reasoning_content`.
+```ts
+import Anthropic from "@anthropic-ai/sdk";
 
-## Coding agents
-
-<Tabs items={["Claude Code", "Codex, OpenCode, Pi", "Cline and Roo Code", "Continue"]}>
-<Tab value="Claude Code">
-
-Claude Code uses the Anthropic API:
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MODEL=local claude
+const client = new Anthropic({ baseURL: "http://127.0.0.1:8000", apiKey: "local" });
+const msg = await client.messages.create({
+  model: "mlx-community/Qwen3.5-9B-MLX-4bit",
+  max_tokens: 512,
+  messages: [{ role: "user", content: "Hello" }],
+});
+console.log(msg.content);
 ```
-
-</Tab>
-<Tab value="Codex, OpenCode, Pi">
-
-`yunshu launch <tool>` points that session at the running server. `yunshu launch list` shows installed tools. Claude Code uses environment variables, Codex command-line overrides, and opencode `OPENCODE_CONFIG_CONTENT`. Pi updates only its `providers.yunshu` entry, keeping a backup. See [Agents](/docs/guides/agents) for manual configuration and migration from older launches.
-
-</Tab>
-<Tab value="Cline and Roo Code">
-
-Choose the provider "OpenAI Compatible", base URL `http://127.0.0.1:8000/v1`, any key, model `local`.
-
-</Tab>
-<Tab value="Continue">
-
-Add a model entry with `provider: openai`, `apiBase: http://127.0.0.1:8000/v1` and `model: local`.
 
 </Tab>
 </Tabs>
 
-`yunshu launch claude` also sets the model's real context window and adds `yunshu statusline` (prefill progress, decode speed, last cache hit) to Claude Code's status line unless you have your own. Server-side `web_search` and `web_fetch`, the MCP connector and what each agent supports are in [Agents](/docs/guides/agents) and [Server tools](/docs/api/server-tools).
+Streaming, tools, JSON schema output, stop strings and `seed` work through these libraries. See [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses) and [Messages](/docs/api/messages). Models that think first send the thinking apart from the answer, as `reasoning_content` on Chat Completions.
 
-Agents send long, repeated prompts. The prefix cache reuses the shared part, so after the first turn only the new tokens are prefilled ([Prompt caching](/docs/guides/prompt-caching)).
+## Use an app
 
-## Gemini clients
+- **Coding agents** (Claude Code, Codex, opencode, Pi): `yunshu launch` sets them up. See [Coding agents](/docs/guides/agents).
+- **Cline and Roo Code**: provider "OpenAI Compatible", base URL `http://127.0.0.1:8000/v1`.
+- **Continue**: `provider: openai` with `apiBase: http://127.0.0.1:8000/v1`.
+- **Open WebUI**: Settings, Connections, OpenAI API. Enter the URL and any key.
 
-Yunshu answers the Gemini API under `/v1beta` (`generateContent`, `streamGenerateContent`, `countTokens`, model listing) with the server root as the base URL. For the google-genai SDK use `http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"}`; Gemini CLI reads `GOOGLE_GEMINI_BASE_URL`. Examples and limits are in [Gemini API](/docs/api/gemini).
+When Open WebUI runs in Docker, it needs `http://host.docker.internal:8000/v1`. Start the server with `--host 0.0.0.0 --auth-token auto` and use the token it prints as the key. The same flags let another computer connect.
 
-## Open WebUI
+<Callout type="warn">Anyone who reaches an unprotected server can use your models. Yunshu refuses to start on a network address without a token or a key.</Callout>
 
-<Steps>
-<Step>
+## Gemini and Ollama clients
 
-Start Yunshu so the container can reach it: `yunshu serve -m <model> --host 0.0.0.0 --auth-token <secret>`. This is needed only when Open WebUI runs in Docker.
+Yunshu also answers the Gemini API under `/v1beta` and the Ollama API at the server root.
 
-</Step>
-<Step>
+```python
+from google import genai
 
-In Open WebUI open Settings, then Connections, then OpenAI API.
-
-</Step>
-<Step>
-
-Set the URL to `http://host.docker.internal:8000/v1` (Docker) or `http://127.0.0.1:8000/v1` (native), and the key to your secret.
-
-</Step>
-</Steps>
-
-Yunmo, a separate consumer project, has an OpenAI-compatible `llm_adapter`: set its `base_url` to `http://127.0.0.1:8000/v1`.
-
-## Check the server
-
-| Endpoint | Auth | Use |
-|---|---|---|
-| `GET /health` | none | liveness and whether a model is loaded |
-| `GET /health/ready` | none | 200 while running with a loaded model or registered on-demand models and with active GPU memory below 95% of unified memory; otherwise 503 |
-| `GET /version` | none | installed Yunshu version |
-| `GET /v1/models` | token if set | served models |
-| `GET /metrics` | token if set | Prometheus metrics |
-
-`yunshu status` prints the same from the command line.
-
-## Start and check a server
-
-```sh runnable
-yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu status
-yunshu model list --url http://127.0.0.1:8000
-yunshu complete 'Hello' --max-tokens 32
+client = genai.Client(
+    api_key="local",
+    http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"},
+)
+r = client.models.generate_content(model="mlx-community/Qwen3.5-9B-MLX-4bit", contents="Hello")
+print(r.text)
 ```
-
-Keep `serve` in its own terminal. On a protected server pass `--api-key` to `launch` or export `YUNSHU_API_KEY`. The launcher uses `YUNSHU_AUTH_TOKEN` only for a server on this Mac. A `user:password@` URL is refused; HTTPS, proxy path prefixes and IPv6 are preserved.
-
-## Ollama clients
 
 ```python
 from ollama import Client
 
 client = Client(host="http://127.0.0.1:8000")
-r = client.chat(model="local", messages=[{"role": "user", "content": "Hello"}])
+r = client.chat(model="mlx-community/Qwen3.5-9B-MLX-4bit", messages=[{"role": "user", "content": "Hello"}])
 print(r["message"]["content"])
 ```
 
-The Ollama CLI uses `OLLAMA_HOST=http://127.0.0.1:8000`. See [Ollama](/docs/api/ollama).
+The Ollama command line reads `OLLAMA_HOST=http://127.0.0.1:8000`. More in [Gemini API](/docs/api/gemini) and [Ollama](/docs/api/ollama).
 
-## Retry an interrupted reply
+## Check that the server works
 
-`YUNSHU_ORPHAN_GRACE_SECONDS` (default 120; `0` cancels immediately) keeps a disconnected generation briefly. An identical retry, streaming or not, replays its existing tokens and follows the same generation. Two live requests are independent; an explicit cancel or deadline still stops at once. `YUNSHU_ORPHAN_MAX` (default 2) bounds retained generations. The status endpoint lists them under `orphans`.
+```sh runnable
+yunshu status
+yunshu model list --url http://127.0.0.1:8000
+yunshu complete 'Hello' --max-tokens 32
+```
 
-## Related
+| Address | Key needed | Tells you |
+|---|---|---|
+| `GET /health` | no | the server runs and whether a model is loaded |
+| `GET /health/ready` | no | `200` when it can serve a request, else `503` |
+| `GET /version` | no | the Yunshu version |
+| `GET /v1/models` | if set | the models you can name |
+| `GET /metrics` | if set | Prometheus metrics |
 
-- [Transports](/docs/guides/transports) for WebSocket and Unix socket access.
-- [Web search](/docs/guides/web-search) and the [Tavily-compatible API](/docs/guides/tavily).
-- [Decisions](/docs/api/decisions), [Evals](/docs/api/evals) and [Stored completions](/docs/api/stored-completions) (`store=True` with the regular OpenAI SDK).
+## If a connection drops
+
+If a client disconnects in the middle of a reply, Yunshu keeps generating for 120 seconds. Send exactly the same request again and you get the words already made, then the rest. `YUNSHU_ORPHAN_GRACE_SECONDS=0` stops at once instead. A cancel request always stops at once.
+
+## Next
+
+- [Coding agents](/docs/guides/agents)
+- [Authentication and API keys](/docs/guides/auth-and-keys)
+- [Transports](/docs/guides/transports)

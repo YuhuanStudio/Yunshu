@@ -1,26 +1,27 @@
 ---
-title: 硬體驗證
-description: 在變更實際服務的 Mac 與檢查點上驗證。
+title: 硬體上的檢查
+description: "改動影響速度或記憶體時要量什麼。"
 ---
 
-硬體探測透過 `scripts/dev/gpuq` 執行，每個工作只載入一個模型，申報實測尖峰加上餘裕的記憶體。計時工作需要安靜准入；正確性測試可用 `--serving-ok`。請見[服務與開發](/docs/developers/serve-and-develop)。
+速度或記憶體的改動，要在真的硬體上用真的模型才算數。先確認 Mac 和模型都沒問題。
 
 ```bash
-scripts/dev/gpuq submit --label hw-decode-proxy --priority -3 --mem-gb 30 --quiet -- \
-  python scripts/research/hw/decode_proxy_step.py
+yunshu doctor -m /path/to/mlx-model
 ```
 
-## 比較什麼
+再拿你的 commit 和前一個版本比較，用同一台 Mac、同一個模型、同樣的提示。指令見[檢查你的改動](/docs/developers/verification)。
 
-基準與候選使用相同檢查點和提示。記錄冷、暖首 token 時間、解碼速度、前綴重用、並行吞吐量與延遲、尖峰記憶體，以及變更路徑是否執行。孤立微基準不能證明端到端改善。
+## 要回報什麼
 
-- `yunshu doctor -m <model>` 檢查平台、記憶體與模型就緒狀態。M5 需要 macOS 26.2 以上才能使用 NAX。
-- `GET /v1/yunshu/memory` 顯示記憶體擁有者；啟用遙測時 `GET /v1/yunshu/host` 顯示本機資料。
-- `yunshu-verify quality` 對基準與參考檢查輸出品質。所有必要路徑都要通過，缺少證據就是無法判定。
-- `yunshu-verify ab` 比較實測速度。記錄資源爭用並比較多次執行，不依單次樣本下結論。
+- 第一個 token 的時間，冷啟動與提示已快取兩種。
+- 解碼速度，也就是每秒寫出幾個 token。
+- 多個請求同時進行時的速度與等待時間。
+- 記憶體峰值。
+- 新路徑確實跑到的證據，以及回答品質沒有變差。
 
-引擎使用一個 MLX 執行器。GPU、ANE 與 CPU 仍共用記憶體頻寬，另一裝置的運算不是免費容量。預填與解碼排程必須同時以並行請求與單一串流衡量。
+單一 kernel 變快，不代表整個請求變快。量測要重複做，並先關掉其他吃資源的程式。
 
-## 參考
+## 下一步
 
-較早的 M5 測量、roofline 與提案保留在[硬體文章](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/M5MAX_HARDWARE.md)，以其記載的模型與執行為準。目前駐留和快取預設值請見[記憶體](/docs/internals/memory)，完整品質程序請見[驗證](/docs/developers/verification)。
+- [檢查你的改動](/docs/developers/verification)
+- [開發與服務共用一台機器](/docs/developers/serve-and-develop)

@@ -1,49 +1,74 @@
 ---
-title: Options that can change output
-description: The opt-in settings whose output is not guaranteed identical to the default path, and the rule that separates them from lossless defaults.
+title: Settings that can change the answer
+description: The settings that trade exact output for memory or speed, what each one costs, and how to turn it on.
 ---
 
-Yunshu's rule is simple: a **lossless** optimization (same tokens as the plain path) may become the default; a **lossy or non-identical** one is a stable user option that is off by default, and a benchmark never turns it on for you. This page lists every such option. Defaults are in the settings registry (`python/yunshu_engine/settings.py`); effective values are shown by `yunshu config`. For the full table of settings see [Configuration](/docs/guides/configuration).
+Yunshu keeps the model's full precision unless you ask for something else. The settings on this page save memory or time, and can make the model answer differently. All of them are off by default.
+
+Turn one on only when you need what it saves. Then compare a few of your own prompts with and without it.
+
+## Turn a setting on
+
+Pick one of these ways. The example stores the KV cache, the model's memory of what it has read, in 8 bits.
+
+```bash
+yunshu config set kv_precision int8          # saved in the config file
+yunshu serve --set YUNSHU_KV_PRECISION=int8  # this run only
+```
+
+Then restart the server and run `yunshu config` to see the value and where it came from. The console shows the same under **Settings → Effective settings**.
+
+## Save memory
+
+| Setting | Values | What you trade |
+|---|---|---|
+| `YUNSHU_KV_PRECISION` | `int8`; `auto`, `q2`, `q3`, `q4` for text-only models | About half the cache memory at `int8`, with a small error |
+| `YUNSHU_APC_WARM` | `int8`, `int4` | Saved prompts take less memory; reusing one may give a different reply |
+| `YUNSHU_QUANT_MODE` | `mxfp4`, `nvfp4`, `mxfp8`, `affine` | Smaller model weights, lower precision |
+| `YUNSHU_IMAGE_QUANTIZE` | `8`, `4` | Smaller picture model; `4` changes the composition visibly |
+| `YUNSHU_ESTREAM_PRUNE_COVERAGE` | `0.05` to `1` | Large mixture-of-experts models never load their least used parts |
+
+- The default `bf16` keeps the cache exact. Qwen3.8-Flash-Next accepts only `bf16` and refuses to load with anything else. Models that take pictures accept only `bf16` or `int8`.
+- `YUNSHU_APC_WARM=lossless` also saves memory and changes nothing.
+- `YUNSHU_QUANT_CONFIG` sets the bits and group size for `affine`, for example `4,64`.
+- `kv_precision` and `quantize` can also be set for one model in its `model_settings.json`.
+- Pruning also has `YUNSHU_ESTREAM_PRUNE_MODE` and `YUNSHU_ESTREAM_PRUNE_CRITERION`. It needs a usage profile for the model. See [expert streaming](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/EXPERT_STREAMING.md).
+
+## Gain speed
+
+| Setting | Values | Applies to |
+|---|---|---|
+| `YUNSHU_DRAFT_MODEL` | Path of a small model | Models outside the Qwen3.5 family and Flash-Next |
+| `YUNSHU_ANE_FFN_SPLIT` | `splash` | Qwen3.5-family models with pictures: reads long prompts using the Neural Engine too |
+| `YUNSHU_DECODE_ATTN_QUANT` | `8`, `6` | Inkling-2 models: faster writing, more memory |
+| `YUNSHU_JUMP_FORWARD` | `1` | Replies held to a schema or grammar: forced words are added in one step |
+| `YUNSHU_AUX_PLACEMENT` | such as `rerank=ane` | Runs search ranking, embeddings or OCR on the Neural Engine or CPU |
+
+- A draft model guesses the next words and the main model checks them. It needs the same vocabulary, and it works only on requests that ask for `spec_decode` with `temperature: 0`.
+- The Neural Engine split takes about a minute to set itself up the first time. It uses more memory.
+- With `ocr=ane` or `ocr=cpu`, Apple Vision reads the picture instead of the OCR model, and returns plain text only.
+
+## Read longer text
+
+`YUNSHU_YARN_FACTOR=4` makes the context window of a Qwen3.5-family model four times longer. On Qwen3.8-27B that is 262,144 to 1,048,576 tokens.
 
 <Callout type="warn">
-The option in the first section (`YUNSHU_DRAFT_MODEL`) is a stable option, not an experiment, but it is **not guaranteed to produce the same tokens as the default path**. Turn it on only if you accept that output can differ from plain decoding. It has its own constraints below.
+It changes the arithmetic of every request, short ones too. Recall over very long text differs from model to model. Check it on your own material before you rely on it.
 </Callout>
 
-## Non-identical serving options
+## Older Macs
 
-`YUNSHU_DRAFT_MODEL` applies to requests served by the round driver's generic layer. The Qwen3.5-family and Flash-Next layers have their own lossless speculation (MTP, DFlash) and do not use it. See [Speculative decoding](/docs/internals/speculative-decoding).
+`YUNSHU_SDPA_CHUNK=1` lowers memory use for long prompts on M1 to M4 with Gemma 4. The results differ in the last digits.
 
-| Setting | Default | What it does |
-|---|---|---|
-| `YUNSHU_DRAFT_MODEL` | unset | Path of an external `mlx-lm` draft checkpoint; drafts for requests with `spec_decode` (greedy lone rows, same vocabulary as the target) |
+## Small differences that happen by default
 
-### External draft model (`YUNSHU_DRAFT_MODEL`)
+Two defaults favour speed and can differ slightly between runs:
 
-`YUNSHU_DRAFT_MODEL` loads a second, smaller `mlx-lm` checkpoint (`round_driver/draftlm.py`) and drafts with it. Unset, no second model is loaded.
+- A follow-up in a chat reuses the cache of the last reply. A result can differ in the last digits from reading everything again. Set `YUNSHU_NEXT_TURN_PREFILL=stride` to have the reply read again while the server is idle.
+- With drafting on, the setting `YUNSHU_MTP` notes that greedy replies may differ between runs. Set `YUNSHU_DRAFT=off` to turn drafting off.
 
-- An ordinary language model works as the draft; no trained EAGLE head is needed.
-- Only greedy lone rows with `spec_decode` draft this way, and the draft must share the target's vocabulary.
-- Output is not guaranteed to be token-identical to plain decode.
-- Use it when you have a well-matched small draft for a large text model and prefer speed over exact reproducibility. For lossless speculation use n-gram or suffix drafting (`YUNSHU_NGRAM_DEFAULT`) or the Qwen3.5-family runner.
+## Next
 
-## Lossy memory options
-
-These trade quality for memory or disk. All are off by default (a lossless value is the default). A lossy option never becomes a default because of a benchmark.
-
-| Setting | Lossless default | Lossy value | Effect |
-|---|---|---|---|
-| `YUNSHU_KV_PRECISION` | `bf16` | `int8` | int8 KV for Qwen3.5-family rows on the packed layer; less memory and bandwidth, small attention error. Flash-Next and generic-layer models refuse it at load |
-| `YUNSHU_DECODE_ATTN_QUANT` | `off` | `8`, `6` | Inkling-2 only: the single-token decode step reads affine group-64 8- or 6-bit copies of the dense attention projections (about half the attention bytes per token; decode +7 to +10% at 8-bit, +10 to +13% at 6-bit; mean KL 1e-3 against the dense decode on two of three test prompts, top-1 agreement 188 of 192 teacher-forced steps at 8-bit, and a few steps on a repetitive code prompt where the output distribution changes sharply; that step is numerically hypersensitive, since the lossless decode and the stock module already differ there by KL 5.0, and group-32 copies do not reduce it); prefill, verify blocks and the prefix cache keep the dense weights. The copies cost 8/16 or 6/16 of the attention weights again in memory |
-| `YUNSHU_APC_WARM` | `off` | `int8`, `int4` | Compressed WARM prefix tier; a hit restores dequantized K/V, so output can differ from a cold prefill. `lossless` is exact |
-| `YUNSHU_QUANT_MODE` | `''` (keep checkpoint) | `mxfp4`, `nvfp4`, `mxfp8`, `affine` | Quantizes weights in memory at load |
-
-`YUNSHU_QUANT_CONFIG` sets bits and group size for `affine`. Memory accounting is in [Memory accounting](/docs/internals/memory).
-
-## The rule
-
-| Kind | Examples | May become the default? |
-|---|---|---|
-| Lossless (same output) | layouts, kernels, schedulers, batch-invariant speculation, lossless cache compression | Yes, after an A/B and an identity check; an opt-out may stay |
-| Lossy or non-identical | everything on this page | No. A stable option with a lossless default |
-
-To check whether an option changes your output, run the same prompts greedily with and without it and compare tokens; the identity tooling is described in [Verification](/docs/developers/verification).
+- [All settings](/docs/guides/configuration)
+- [Model support](/docs/guides/model-support)
+- [Prompt caching](/docs/guides/prompt-caching)

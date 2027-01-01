@@ -1,90 +1,79 @@
 ---
 title: How Yunshu works
-description: A map of the engine internals - the serving model, the request path, the prefix cache, speculative decoding, prefill and memory - with a link to a page for each part.
+description: A map of the parts that turn a request into a reply, with one page for each mechanism.
 ---
 
-These pages explain how Yunshu works inside, for people who read or change the code or who want to know exactly what a setting does. They state only what the code does. For the package layout see [Architecture](/docs/developers/architecture); for tunable behavior see [Configuration](/docs/guides/configuration).
+These pages explain what happens between your request and the reply. Read them if you want to change the code, or to know what a setting really does. You need to know Python. You do not need to know MLX.
 
-## What it does
+## The five words you need
 
-Yunshu is one process: a FastAPI gateway in front of an MLX-based engine on Apple Silicon. A request passes through middleware and a router, is dispatched by `ModelManager` to the engine for its model, and ends as tokens that the gateway turns into the dialect's response or stream. Three ideas shape everything else:
+- **MLX** is Apple's array library. It runs the model on the Mac's GPU.
+- A **token** is the unit a model reads and writes, usually a word or a piece of one.
+- **Prefill** is the model reading your prompt. **Decode** is the model writing the reply, one step at a time.
+- The **KV cache** is the model's memory of what it has read. Reusing it saves reading the same text twice.
 
-- **One serving path.** Every model (`Engine`), text-only checkpoints included, is loaded through `mlx-vlm` and served by the batch runner (`batch_runner.py`, built by `runner_build.build_batch_runner`), which hosts the round driver (`round_driver/`). Each request is a row, on the packed Qwen3.5, Qwen4, dense or generic layer.
-- **One MLX thread.** All GPU work runs on a single-worker executor that owns the Metal stream. Nothing touches MLX arrays from the event loop.
-- **One quality rule.** A change to caching, drafting or kernels ships only when `yunshu-verify quality` shows no loss against an fp32 reference. Some paths are also bit-equal (a prompt-checkpoint hit to a miss, drafting on to off); their pages say which.
-
-## Why (design decision)
-
-Yunshu is a single-node engine, so it optimizes time to first token, decode speed and prefix reuse for one machine rather than throughput across tenants. Optimizations stay lossless by default; lossy ones (for example int8 KV) are explicit user options. A custom Metal kernel is adopted only when a same-checkpoint comparison shows a real end-to-end win with identical or tolerance-checked output.
+## The path of a request
 
 ```mermaid
 flowchart TD
-  C["Client"] --> M["Middleware"]
-  M --> R["Router"]
-  R --> D["ModelManager dispatch"]
-  D --> V["batch runner"]
-  V --> T["One MLX thread"]
-  T --> S["Detokenize, stop, SSE"]
-  S --> C
+  C["Client"] --> G["Gateway (FastAPI)"]
+  G --> M["ModelManager: find or load the model"]
+  M --> E["Engine: prompt, constraints, stop strings"]
+  E --> R["Round driver: prefill and decode"]
+  R --> T["One MLX thread"]
+  T --> E
+  E --> G
+  G --> C
 ```
 
-The map above shows where each internals page sits on the path of a request.
+The engine is one process. The gateway is its HTTP front. All GPU work of all models runs on a single thread, so two models never use the GPU at the same moment.
 
-## Guarantees (identity rules)
+Every text and vision model is served the same way. Each request becomes a **row** of the round driver, which can decode many rows in one step.
 
-| Rule | Page |
-|---|---|
-| A hit on a stored prompt checkpoint matches a cold prefill. By default the next turn also reuses the reply's decode cache, which can differ numerically from a cold recompute | [Prefix cache](/docs/internals/prefix-cache) |
-| Greedy output with speculative decoding on equals output with it off | [Speculative decoding](/docs/internals/speculative-decoding) |
-| Prompt piece sizes do not change outputs on the packed Qwen3.5 layer | [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal) |
+The web console is a second process. It does not load MLX, and it keeps working while the engine restarts.
 
-## Knobs
+## Where the code is
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_DRAFT` | unset | Override the speculative drafter for the Qwen3.5 family |
-| `YUNSHU_APC_MEMORY_GB` | derived from free memory | RAM budget of the prefix cache; `0` disables it |
+- `python/yunshu_gateway/` is the HTTP, WebSocket and MCP front.
+- `python/yunshu_engine/` runs the models.
+- `python/yunshu_console/` is the console process.
 
-Every setting is registered in `python/yunshu_engine/settings.py`; `yunshu config` prints the effective values and their sources.
+Every `YUNSHU_*` setting is declared in `python/yunshu_engine/settings.py`. `yunshu config` prints the values in effect and where each comes from.
 
-## Limits
+## What holds for every mechanism
 
-Yunshu has no multi-node mode and does not aim at multi-tenant throughput. Speculative decoding runs on the round driver, so concurrent rows draft together.
+Yunshu runs on one Mac. It has no multi-machine mode.
 
-## How to verify
-
-Run `yunshu config` to see effective settings, and read [Verification](/docs/developers/verification) for the `yunshu-verify ab` tool that checks each identity rule.
+Settings that can change what the model says, such as 8-bit KV, are off until you turn them on. Speed techniques are on by default. They are not a promise of identical tokens: two runs can round differently.
 
 ## Pages
 
 <Cards>
   <Card title="Request lifecycle" href="/docs/internals/request-lifecycle">
-    Gateway, middleware, router, engine dispatch, the runner, the MLX thread and the stream back.
+    One request from the socket to the last byte.
   </Card>
   <Card title="Prefix cache" href="/docs/internals/prefix-cache">
-    Exact checkpoints, 64-aligned cuts, media keys, the RAM and SSD tiers.
+    How a long conversation avoids being read again.
   </Card>
   <Card title="Speculative decoding" href="/docs/internals/speculative-decoding">
-    DFlash2 and MTP drafting, batch-invariant verify kernels and the round driver's packed rows.
+    Guessing several tokens and checking them at once.
   </Card>
-  <Card title="Prefill and rehearsal" href="/docs/internals/prefill-and-rehearsal">
-    Split-invariant prefill and next-turn rehearsal.
+  <Card title="Prefill and reply reuse" href="/docs/internals/prefill-and-rehearsal">
+    How a prompt is read, and what happens to a finished reply.
   </Card>
   <Card title="Memory" href="/docs/internals/memory">
-    Where memory goes and how idle memory is returned.
+    Who holds the memory, and what happens when it runs short.
   </Card>
   <Card title="Constrained decoding" href="/docs/internals/constrained-decoding">
-    JSON schema, regex and grammar enforcement while decoding.
+    Forcing output to follow a schema or pattern.
   </Card>
   <Card title="Tool-call parsing" href="/docs/internals/tool-call-parsing">
-    How model output becomes tool calls.
+    Turning model text into structured tool calls.
   </Card>
   <Card title="Console process" href="/docs/internals/console-process">
-    The separate lightweight process behind the web console.
+    The separate process behind the web console.
   </Card>
   <Card title="Code execution sandbox" href="/docs/internals/code-execution-sandbox">
-    How server-side code execution is isolated.
+    Running model-written code safely.
   </Card>
 </Cards>
-
-Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/INFERENCE_2026-12-31.md). Use the settings and commands on this page for current behavior.

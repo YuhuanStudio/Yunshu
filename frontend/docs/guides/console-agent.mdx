@@ -1,15 +1,22 @@
 ---
 title: Agent in the console
-description: Let a coding agent work in one of your folders from the browser, approving each change.
+description: Let a coding agent work in one of your folders from the browser, and approve what it changes.
 ---
 
-**Agent** in the sidebar. Choose an agent and a project folder, say what to do, and watch it read, edit and run commands. Before it writes a file or runs a command it shows what it will do, a diff for edits, and waits for **Allow**, **Allow edits this session** or **Deny**. In Codex, **Deny** also ends the turn.
+A coding agent reads your project, edits files and runs commands to do what you ask. Here it runs against your own model, and it asks you before it changes anything.
+
+1. Install an agent, as shown below.
+2. Open **Agent** in the sidebar.
+3. Choose the agent and a project folder under the message box.
+4. Say what to do and press **Send**.
+
+You watch it read, edit and run. Before it writes a file or runs a command, it shows what it wants to do, with the differences for an edit. Answer **Allow**, **Allow edits this session** or **Deny**.
 
 ## Install an agent
 
-Yunshu downloads nothing. Install the agent you want; the page lists what it finds and shows the command for the rest. All are driven through the [Agent Client Protocol](https://agentclientprotocol.com).
+Yunshu does not download agents. Run the command for the one you want in a terminal on the Mac. The page then lists it as **Ready**.
 
-| Agent | Install |
+| Agent | Command |
 |---|---|
 | opencode | `npm install -g opencode-ai` |
 | Codex | `npm install -g @agentclientprotocol/codex-acp` |
@@ -18,29 +25,57 @@ Yunshu downloads nothing. Install the agent you want; the page lists what it fin
 | Qwen Code | `npm install -g @qwen-code/qwen-code` |
 | Gemini CLI | `npm install -g @google/gemini-cli` |
 
-Codex, Claude Code and pi need the connector that the command installs, besides the agent itself. Only agents that have been tried are offered: Goose, Kimi Code and Mistral Vibe are not yet, and DeepSeek Harness is not offered because it runs commands without asking.
+The console talks to every agent through the [Agent Client Protocol](https://agentclientprotocol.com), ACP for short. Codex, Claude Code and pi need an ACP connector, which these commands install. If you already have the agent and only the connector is missing, the page says so and shows its command.
 
-## What the folder does and does not limit
+Goose, Kimi Code and Mistral Vibe have not been tried against a local engine yet, so they are not offered. DeepSeek Harness is not offered because it runs some commands without asking.
 
-A session's project must be inside `YUNSHU_AGENT_ROOTS` (default `~/Projects`, changeable in Settings). The folder is where the agent **starts**, not a wall around it: it is an ordinary program of your user, can read other files without asking, and a command you allow can change anything you can. Review what you allow.
+If an agent you installed does not appear, open **Places searched** on the page. A version newer than the one checked shows a warning that its approvals were not checked.
 
-## Who may say yes
+## Set up a session
 
-Only a browser on the Mac may drive an agent; `YUNSHU_AGENT_FROM_LAN=1` allows other machines, which need the admin credential. The browser that starts a session keeps a secret for it, so an agent's own commands cannot approve themselves; another browser can watch or stop the session but not allow. The agent gets a credential for inference only. It is held in the engine's memory, is not an API key, and lapses when the session ends.
+The choices stand under the message box. A session starts with your first message.
 
-A project's own agent settings, plugins, hooks and MCP servers are not loaded; where an agent cannot be told not to load them, it does not start in that project and says why. The instruction file (`AGENTS.md`, `CLAUDE.md`) is read.
+- **Folder.** Only folders inside your agent folders are listed. **New folder** creates one. The agent folders are `~/Projects` unless you change them in Settings (`YUNSHU_AGENT_ROOTS`).
+- **Model.** Any chat model the engine serves. The one for **Agent** in **Settings → Default models** is preselected.
+- **Permissions.** **Ask before edits**, or **Auto-allow edits this session**. Commands are asked about either way.
+- **Mode.** **Build** works on the files. **Plan** only reads and proposes. opencode, Codex, pi, Qwen Code and Gemini CLI offer it.
+- **Engine tools.** Switch it on to let the agent ask your Mac to draw a picture or speak. Each use asks first, and you need a model for the job.
 
-## In a session
+**Settings → General** has further choices for new sessions: a step limit, a command sandbox, subagents and a folder listing. Each setting says which agents act on it, and the page warns when your agent cannot.
+
+Even with automatic edits, a file outside the project or under a name starting with a dot still asks.
+
+## Work in a session
 
 - Attach up to four files of 8 MB each to a message.
-- **Engine tools**, switched on before the session starts, let the agent ask this Mac to draw a picture or speak. Each use asks first. The image model must be loaded already.
-- **Plan** mode is offered by opencode, Codex, pi, Qwen Code and Gemini CLI.
-- Open the session on another device and it follows live.
+- Keep typing while it works. Your message waits for the turn to end. Press **Esc** to stop.
+- Open the same session on another device to follow it. That browser can stop it, but only the one that started it can allow.
+- At most eight sessions run at once. Restarting the console ends them, and their transcripts stay.
 
-For agents in your terminal, see [Agents](/docs/guides/agents).
+You can also send work to an agent from a chat by typing [`@`](/docs/guides/chat) or hand it over during a [live talk](/docs/guides/live-talk).
 
-## Sessions and API
+## Know what the folder does not limit
 
-At most eight sessions run at once; restarting the console ends them. opencode has no subagents, and opencode and Codex receive only the project's root instruction file. Token counts appear only when the agent reports them.
+<Callout type="warn">
+The folder is where the agent starts, not a wall around it. The agent is an ordinary program of your user account. It can read other files without asking, and a command you allow can change anything you can. Read what you allow.
+</Callout>
 
-The console process serves `/v1/yunshu/agent/`: `harnesses`, `projects`, `sessions`, session `events` (SSE, `after` or `Last-Event-ID`), `messages`, `approvals` and `cancel`. A script must send the create response's `approval_secret` as `X-Yunshu-Approval-Secret` to approve, allow session edits or leave plan mode. A separate browser may watch or stop; it cannot approve. The session credential is revoked on close and expires within ten minutes if the console disappears.
+A project's own agent settings, plugins, hooks and MCP servers are not loaded. Where an agent cannot be told to skip them, it does not start in that project and says why. The project's instruction file, such as `AGENTS.md` or `CLAUDE.md`, is read.
+
+## Use it from another machine
+
+Only a browser on the Mac can drive an agent. Set `YUNSHU_AGENT_FROM_LAN=1` to allow other machines, which then need the admin credential.
+
+The agent gets a credential that can only call the model. It is not an API key, and it stops working when the session ends.
+
+## Drive it from a script
+
+The console serves `/v1/yunshu/agent/` with `harnesses`, `projects`, `sessions`, and for each session `events`, `messages`, `approvals` and `cancel`. Events are server-sent events, and you resume with `after` or `Last-Event-ID`.
+
+The response that creates a session carries `approval_secret`. A program on the Mac must send it as the `X-Yunshu-Approval-Secret` header to approve or to leave plan mode.
+
+## Next
+
+- [Agents in your terminal](/docs/guides/agents)
+- [Chat](/docs/guides/chat)
+- [Authentication and keys](/docs/guides/auth-and-keys)

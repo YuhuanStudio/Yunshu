@@ -1,128 +1,102 @@
 ---
-title: Service
-description: Run Yunshu in the background at login with a per-user launchd agent managed by yunshu service.
+title: Run in the background
+description: Start Yunshu automatically when you log in to your Mac, and manage it with yunshu service.
 ---
 
-`yunshu service` manages a per-user launchd agent on macOS. The agent starts Yunshu when you log in, restarts it after a crash (but not after a clean stop), and writes its output to a log file that is rotated automatically. It runs as you; it needs no root access and touches nothing outside the files listed below.
+`yunshu service` keeps Yunshu running without an open Terminal window. It starts when you log in and comes back after a crash. It runs as you and needs no administrator password.
 
-| What | Where |
-|---|---|
-| launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
-| Console agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` |
-| Log | `~/Library/Logs/Yunshu/yunshu.log` |
-| Console log | `~/Library/Logs/Yunshu/console.log` |
-| Console credential | `~/.yunshu/console-engine-token` (only when the engine has API keys) |
-
-The command exists on macOS only. It is the same for every install method (uv, pip or Homebrew); the Homebrew formula defines no separate service.
-
-## Install
-
-Check the model first if you like, then install:
+## Set it up
 
 ```bash
-yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu service install
+```
+
+The service offers every model you have. Open the console at [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/).
+
+To serve one model only, name it with `-m`. The command refuses a model that is missing, unfinished or too large.
+
+```bash
 yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-`install` takes the options that decide what to serve and where:
-
-| Option | Meaning |
-|---|---|
-| `--model`, `-m` | A model folder or a Hugging Face repo id. An existing path is stored as an absolute path. |
-| `--models-dir`, `-d` | Serve every model in this directory (multi-model mode). |
-| `--host` | Bind host. Default `127.0.0.1`. |
-| `--port`, `-p` | Bind port. Default `8000`. |
-| `--config`, `-c` | A TOML settings file that the service reads on every start. It must exist. |
-| `--set KEY=VALUE` | A setting fixed at install time. Repeatable. |
-| `--dry-run` | Print the launchd agent as a property list and change nothing. |
-| `--no-start` | Write the agent but do not start it now. |
-| `--force` | Replace an agent that is already installed. |
-
-Without `--model` or `--models-dir` the service serves the models directory, each model loaded on its first request. `install` refuses a named model that fails the same model check as `yunshu doctor -m` (for example a missing path or an incomplete download). If an agent is already installed, `install` stops with an error unless you pass `--force`.
-
-`install` writes two agents: the engine, and the console process as its own job (`com.yuhuanstudio.yunshu.console`, kept alive whenever it stops), so the console keeps serving and recording while the engine restarts or crashes. `--no-console` installs the engine only, `--console-port` moves the console (default 8100), `yunshu service logs --console` reads its log, and `yunshu service restart` restarts both (`--engine-only` for the engine alone). The engine agent runs `python -m yunshu_cli serve --no-console ...` using the Python of the installation that ran `install`. After you upgrade Yunshu in the same environment, run `yunshu service restart`. After you move to a different environment, run `yunshu service install --force ...` again.
-
-**Console credential.** When the engine has API keys, `install` creates an infer-scope key named `console` for the console job and saves its secret in `~/.yunshu/console-engine-token` (mode 0600; the secret is never written into a launchd plist), so the console can list models and read status from a keyed engine. A credential that still works is kept when you install again; a revoked one is replaced. The console reads it after `YUNSHU_CONSOLE_ENGINE_TOKEN` and `YUNSHU_AUTH_TOKEN`, so setting either of those overrides it. Keys you add after installing do not change this: run `yunshu service install --force` to refresh it. `--dry-run` and `--no-console` skip this step.
-
-When you stop or restart the console job, it lets open streams finish for `YUNSHU_CONSOLE_DRAIN_TIMEOUT` seconds (default 5; `0` cancels them at once) and then exits, so a restart does not hang on a long stream.
-
-```bash
-yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit --dry-run   # review first
-```
-
-### Settings for the service
-
-`yunshu service install` saves the `YUNSHU_*` settings your shell has into the settings file (`~/.yunshu/config.toml`, or the one passed with `--config`) and names them. Secrets and settings that lower protection are left out: put those in the file yourself, or use `--set` for one that is no secret. The environment variables `HF_HOME`, `HF_HUB_CACHE`, `HF_ENDPOINT` and `HF_HUB_OFFLINE` are copied into the service itself, so the service finds the same Hugging Face cache. Without `--config`, the service still reads the per-user file `~/.yunshu/config.toml` that `yunshu config set` writes. The service's `PATH` is fixed to `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
-
-A config file is flat `KEY = value` TOML:
-
-```toml
-# ~/.yunshu/yunshu.toml
-YUNSHU_AUTH_TOKEN = "change-me"
-YUNSHU_LOG_KEEP = 14
-```
-
-```bash
-yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit -c ~/.yunshu/yunshu.toml
-```
-
-If you bind a non-local `--host`, set an auth token as well. See [Configuration](/docs/guides/configuration) for every setting.
+To see what would be set up without changing anything, add `--dry-run`.
 
 ## Everyday commands
 
+| Command | What it does |
+|---|---|
+| `yunshu service status` | Says whether it is installed, running and answering |
+| `yunshu service logs -f` | Follows the log; `-n 100` shows the last lines |
+| `yunshu service restart` | Restarts it, for example after an upgrade |
+| `yunshu service stop` | Stops it until the next login or `start` |
+| `yunshu service start` | Starts it again |
+| `yunshu service uninstall` | Removes the service; models and logs stay |
+
+## Choose the options
+
+`install` remembers these choices. To change them, run it again with `--force`.
+
+| Option | Meaning |
+|---|---|
+| `--model`, `-m` | Serve only this model |
+| `--models-dir`, `-d` | Serve the models in this folder |
+| `--host` | Address to listen on (default `127.0.0.1`) |
+| `--port`, `-p` | Port (default `8000`) |
+| `--console-port` | Console port (default `8100`) |
+| `--no-console` | Do not run the web console |
+| `--config`, `-c` | Settings file to read at each start |
+| `--set KEY=VALUE` | One setting, repeatable; no secrets |
+| `--no-start` | Set it up without starting it |
+| `--force` | Replace an installed service |
+| `--allow-unauthenticated` | Allow a network address with no key |
+| `--wait` | Seconds to wait for it to answer (default 60) |
+
+## Settings the service uses
+
+The service does not see the variables of your Terminal. At install time it copies the `YUNSHU_*` settings of your shell into `~/.yunshu/config.toml` and tells you which. It leaves out secrets and settings that weaken protection.
+
+Save anything else in that file, then restart.
+
 ```bash
-yunshu service status        # installed / running (pid) / healthy, plus paths
-yunshu service logs -n 100   # last 100 lines (default 50)
-yunshu service logs -f       # follow the log
-yunshu service restart       # for example after editing the config file
-yunshu service stop          # stop until the next login or `service start`
-yunshu service start
-yunshu service uninstall     # stop and remove the agent; models and logs stay
+yunshu config set YUNSHU_LOG_KEEP 14
+yunshu service restart
 ```
 
-| Command | Behavior |
-|---|---|
-| `status` | Reports whether the agent is installed and loaded, its pid and last exit code, the URL it was installed with, and whether `GET /health` answers. `--json` returns the same facts. |
-| `logs` | Shows the last `--lines`/`-n` lines. `--follow`/`-f` keeps printing and cannot be combined with `--json`. Fails if no log exists yet. |
-| `start` | Starts an installed agent. Fails if nothing is installed. |
-| `stop` | Unloads the agent. It stays stopped until the next login or `start`. |
-| `restart` | Restarts a running agent. Fails if the service is not running; use `start` then. |
-| `uninstall` | Stops the agent and deletes the plist. Models and logs are kept. |
+## Let other devices reach it
 
-The agent is configured to restart after a crash, not after a clean exit, and launchd waits at least 10 seconds between restarts. If the model cannot load, the server stays up and `GET /health/ready` returns 503 with a reason rather than the process exiting in a loop.
+Create a key first, then set up the service on the network address. Without a key or token, `install` refuses.
 
-## Log rotation
+```bash
+yunshu keys create me
+yunshu service install --host 0.0.0.0 --force
+```
 
-The service rotates its own log while it runs. Rotation happens by size and by age; rotated files are gzip archives with tokens and API keys redacted. These settings control it:
+See [Keys and access](/docs/guides/auth-and-keys).
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `YUNSHU_LOG_MAX_MB` | 50 | Rotate at this size in MiB. 0 turns size rotation off. |
-| `YUNSHU_LOG_ROTATE_HOURS` | 24 | Also rotate after this many hours. 0 turns time rotation off. |
-| `YUNSHU_LOG_KEEP` | 7 | Rotated files kept. |
-| `YUNSHU_LOG_RETENTION_DAYS` | 14 | Delete rotated files older than this. 0 keeps them until `YUNSHU_LOG_KEEP` prunes them. |
+## Where things are
 
-`yunshu service rotate-logs` rotates the log immediately, which is useful for a stopped service.
+- Service definitions: `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` and `com.yuhuanstudio.yunshu.console.plist`
+- Logs: `~/Library/Logs/Yunshu/yunshu.log` and `console.log`
+- Settings, keys and models: `~/.yunshu`
 
-## Uninstall completely
+The log is rotated by size and age. `YUNSHU_LOG_MAX_MB`, `YUNSHU_LOG_ROTATE_HOURS`, `YUNSHU_LOG_KEEP` and `YUNSHU_LOG_RETENTION_DAYS` change how.
+
+## Remove everything
+
+<Callout type="warn" title="This deletes your models and keys">
+Removing `~/.yunshu` deletes downloaded models, settings and keys. Look inside first.
+</Callout>
 
 ```bash
 yunshu service uninstall
-uv tool uninstall yunshu               # or: brew uninstall yunshu, pip uninstall yunshu
+uv tool uninstall yunshu
 rm -rf ~/Library/Logs/Yunshu
-rm -rf ~/.yunshu                       # downloaded models and config: check before deleting
+rm -rf ~/.yunshu
 ```
 
-The prefix cache SSD tier lives in `~/.yunshu/cache/apc` unless `YUNSHU_APC_DISK_DIR` points elsewhere; delete that directory too if you set it.
+With Homebrew or pip, use `brew uninstall yunshu` or `pip uninstall yunshu` for the second line.
 
-## Secrets and isolated instances
+## Next
 
-`install --set` refuses secret settings because those values go into the plist. Save a token with `yunshu config set YUNSHU_AUTH_TOKEN <value>` or a private `--config` file. LaunchAgent files are mode 0600.
-
-Use `--instance dev-name --state-dir /absolute/path` together for an isolated development service. It has its own labels, state and logs.
-
-## Related
-
-- [Install](/docs/getting-started/install)
+- [Configuration](/docs/guides/configuration)
 - [Troubleshooting](/docs/guides/troubleshooting)
-- [CLI reference](/docs/guides/cli)

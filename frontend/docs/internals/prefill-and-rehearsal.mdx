@@ -1,36 +1,52 @@
 ---
 title: Prefill and reply reuse
-description: How prompt chunks, exact checkpoints and decode-cache reuse affect the next turn.
+description: How a prompt is read in pieces, and what Yunshu does with a finished reply so the next turn starts sooner.
 ---
 
-`YUNSHU_NEXT_TURN_PREFILL=decode` reuses the cache of a completed reply. A follow-up that repeats the conversation prefills only its new message. Change this setting when you need cold-prefill arithmetic instead of the default reply reuse.
+Prefill is the model reading your prompt. A long prompt is read in pieces, so that replies already being written keep moving. When a reply ends, Yunshu keeps its state so the next turn does not read it again.
 
-## Prefill
+## Reading a prompt in pieces
 
-On the packed Qwen3.5 layer, and Flash-Next on NAX devices, split-invariant prefill uses the same arithmetic at every prompt cut. Prompt pieces and checkpoints fall on absolute 64-token boundaries. Other families use the regular prefill grid; they do not install split-invariant kernels.
+The pieces are 512 tokens at first. Past position 16,384 a prompt is read in atoms of 2,048 tokens. While other replies are decoding, one step reads at most 512 tokens, and read and decode steps take turns.
 
-- `YUNSHU_PREFILL_MATMUL` selects the prefill projection implementation.
-- `YUNSHU_PREFILL_ATTENTION` selects attention.
-- `YUNSHU_PREFILL_GDN=step` is the default sequential fp32 recurrence. `chunked` uses the padded chunk update; `off` disables the split-invariant path.
+Several waiting prompts can share one step. A much shorter prompt may go ahead of a long one.
 
-The implementations are under `python/yunshu_engine/kernels/`. An M5 needs macOS 26.2 or newer for NAX. `yunshu doctor` reports whether it is available.
+## The same bits at every cut
 
-## Reply reuse modes
+Splitting a calculation differently can round differently. That matters when a cached prompt is continued, because the cuts then fall elsewhere.
 
-| `YUNSHU_NEXT_TURN_PREFILL` | Behavior |
+The Qwen3.5 layer, and Qwen4 on a GPU with Apple's NAX units, install **split-invariant** prefill: checkpoints and cuts fall on multiples of 64 tokens, and the arithmetic does not depend on where a cut is. On Qwen4 this is about where the cuts go, and is not a bit-for-bit promise. Other model families read on their normal grid.
+
+NAX kernels need an M5 and a recent macOS. `yunshu doctor` says whether they are available.
+
+| Setting | Default | Choices |
+|---|---|---|
+| `YUNSHU_PREFILL_MATMUL` | `stock` | `stock`, `lane` |
+| `YUNSHU_PREFILL_ATTENTION` | `tile` | `tile`, `stock` (turns split-invariant prefill off) |
+| `YUNSHU_PREFILL_GDN` | `step` | `step`, `chunked`, `off` (turns split-invariant prefill off) |
+
+## What happens to a finished reply
+
+`YUNSHU_NEXT_TURN_PREFILL` decides.
+
+| Value | What the next turn reuses |
 |---|---|
-| `decode` (default) | Keep the reply's decode cache and resume it on the follow-up. Decode and prefill arithmetic differ, so this can differ numerically from a cold recompute. An exact retry can restore the turn's starting point. |
-| `stride` | While idle, prefill the rendered assistant reply through full aligned blocks and store exact checkpoints. The next request computes the remainder. |
-| `exact` | Re-prefill the reply; slower than decode-cache reuse. |
-| `boundary` | Rehearse with an assistant-end split; unsupported configurations may round differently from cold prefill. |
-| `off` | Disable reply reuse and rehearsal. |
+| `decode` (default) | The cache that wrote the reply, as it is |
+| `stride` | Checkpoints made by reading the reply again while idle, up to a 64-token boundary |
+| `exact` | The same, reading the whole reply |
+| `boundary` | The same, cut at the end of the assistant turn |
+| `off` | Nothing from the reply |
 
-Rehearsal starts after `YUNSHU_NEXT_TURN_DELAY_S` (default 0.3 seconds). A matching request can adopt work in progress; a diverging request cancels it at a preemptible boundary. Rehearsal applies only to eligible plain-text replies, not media, tools or constrained output. It costs idle GPU work and another checkpoint. See `python/yunshu_engine/next_turn.py`.
+With `decode`, a follow-up reads only your new message. Decoding and reading use different arithmetic, so this can differ numerically from reading everything fresh. Choose `stride` if that matters: it costs GPU time while you are reading the answer.
 
-## Idle residency
+The other three read the reply while the engine is idle. This starts `YUNSHU_NEXT_TURN_DELAY_S` (0.3) seconds after the reply. A request that continues the same conversation takes over the work in progress. Any other request stops it at the next piece boundary. Only plain text replies of 16 to 4,096 tokens are read this way: no media, tools or constrained output.
 
-A tiny heartbeat keeps already-wired weights resident for 30 seconds after a request, and longer while the Mac has room. It does not raise the wired-memory limit. Memory pressure or swap growth releases the retained room. `YUNSHU_PREFILL_BUFFER_CACHE_GB` controls the freed-buffer pool; the automatic ceiling is 1 GiB.
+## Where the code is
 
-## Verify
+`blocks/span.py` places the cuts, `round_driver/driver.py` schedules the steps, `next_turn.py` holds the reply rules, and `kernels/` holds the GPU kernels.
 
-Use [Verification](/docs/developers/verification) for quality comparisons. See [Prefix cache](/docs/internals/prefix-cache) for storage and [Speculative decoding](/docs/internals/speculative-decoding) for verification windows.
+## Related
+
+- [Prefix cache](/docs/internals/prefix-cache)
+- [Round driver](/docs/developers/round-driver)
+- [Memory](/docs/internals/memory)

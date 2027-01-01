@@ -1,132 +1,69 @@
 ---
-title: 验证
-description: Yunshu 如何用 `yunshu-verify ab` 验证工具确认一项优化是无损且没有变慢，以及如何与原生 MLX 比较准确度。
+title: 检查你的改动
+description: "证明改动可用，并且没有降低回答质量。"
 ---
 
-Yunshu 只接受有证据的优化：输出必须相同（或在明确说明的容差内）、新路径必须确实有运行，而且量测到的效果必须是真的。本页说明产生这些证据的工具与其采用的规则，对象是修改解码、预填、缓存或调度路径的贡献者。
+用本页证明你的改动可用，并且没有让回答变差。
 
-## 必须成立的条件
-
-| 要求 | 意义 |
-|---|---|
-| **无质量损失** | 可能改变输出的改动，只有在质量闸门通过时才能上线：以 fp32 参考比较逐 token 的 KLD、regret 与 top-1，与基准配对，涵盖每一条服务路径。逐位相同不再是闸门（自 2026-12-05 起）；只重排运算顺序的改动不得失败 |
-| **确实激活** | 新路径必须被证明有在运行（计数器、日志或响应字段），不能只是假设。两次其实都走旧路径的比较什么也证明不了 |
-| **缓存精确** | 由前缀缓存服务的请求必须等于同一请求冷启动的结果，并且要报告 `cached_tokens > 0` |
-| **无退步** | 解码速度、首 token 延迟与内存不得在量测噪声之外变差 |
-| **失败即关闭（fail closed）** | 没有证据就不算通过。不完整的运行、丢失的结果或提早结束的工作都是失败，绝不当作略过 |
-
-有损的选项（KV int8、权重量化，以及任何改变输出质量的做法）是默认为无损的用户配置，不会因为基准测试而被采用。见[贡献指南](/docs/developers/contributing)。
-
-## 质量闸门
-
-`scripts/dev/yunshu-verify quality <model-dir> --base <ref> --cand <ref>` 判定一项改动是否降低质量。它为基准与候选版本采集每个计分位置的下一个 token 分布，并以同一份 fp32 参考（稠密 fp32 attention 与精确的 fp32 递归）比较。单位是 token；bootstrap 以 256 个连续位置为块，按文本领域分层重抽样；每个格子是配对的平均差，再除以 bootstrap 标准误。临界值对每个模型与语料校准一次，来源是基准的“只改运算顺序”变体（不同的归约切分、分块或同一数学的另一个 kernel），它们按定义质量相同，所以单纯的重排不会失败。
-
-计分的路径有：冷 prefill、decode、四个 row 一起 decode、分段 prefill、长上下文的 prefill 与 decode、推测验证窗口（以 oracle 草稿喂入真实后续，因此不需要草稿模型），以及前缀缓存还原后的 prefill 与 decode。要 PASS，每条路径都必须通过。无法测试的路径（任务丢失、token 太少、路径没有启用、缺少校准）是 INCONCLUSIVE，不能上线。退出码：0 PASS、1 FAIL、2 INCONCLUSIVE、3 使用 `--no-wait` 且任务仍在进行；`--calibrate` 与 `--controls` 运行校准，以及测量检测力的正负对照。一个候选版本需要三个采集任务，每个不到 20 分钟；参考与基准按检查点与语料缓存。数字写进 commit 信息。完整方法与在 Qwen4-35B-A3B 上的校准见仓库指南 `docs/guides/VERIFICATION.md`。
-
-每个验证格子也会标明能抓到其错误的最便宜层级：T0 不需模型的 CPU 证明、T1 在 CPU 或辅助 Mac 上的小型架构检查点、T2 经任务队列在 GPU 上的真实模型。只有 T2 的结果才是对真实检查点的陈述。
-
-## 验证工具
-
-`scripts/dev/yunshu-verify ab` 会在同一个模型上比较候选变更与基准，执行标准的 A/B 验证并给出一个结论。它为每个比较对象建立固定版本的树、按顺序执行各阶段、记住已完成的部分，并写出 `verdict.json` 与 `verdict.md`。请用它代替一次性的测量脚本。完整参考（每个标志、状态文件与规则）在仓库的 `docs/guides/VERIFICATION.md`。
+## 不需要模型的检查
 
 ```bash
-scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite decode --label my-change
-scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> --model <model-id> --suite prefill \
-  --cand-env YUNSHU_DRAFT=mtp --label my-change-mtp --detach
-scripts/dev/yunshu-verify ab-status <run>      # 运行的状态
-scripts/dev/yunshu-verify ab-wait <run>        # 阻塞直到结论出炉
-scripts/dev/yunshu-verify ab --help            # suite 与标志
-scripts/dev/yunshu-verify gate                 # 发布关卡，附每阶段的持久化
-scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>   # 仅 CPU：变更的模块没有单元测试者
-scripts/dev/yunshu-verify probe <name> --model <dir>   # 把一个仅供候选使用的探针脚本当作 GPU 工作运行
-scripts/dev/yunshu-verify coverage             # 每个清单项目是否对应到测试或排除项
+uv run scripts/dev/yunshu-verify preflight --base main --cand HEAD
+just test-unit
 ```
 
-`ab` 的退出码：`0` 为 PASS，`1` 为 FAIL，`2` 为基础设施错误（工具、git、工作队列，或工具拒绝的参数），`3` 为 INCONCLUSIVE。`ab-wait` 返回相同的码。`ab` 会阻塞直到完成；`--detach` 会立即返回。
+`preflight` 列出改过、但没有单元测试覆盖的 Python 模块。如果改动不可能影响模型的计算结果，这条命令加上测试就够了。
 
-### 比较对象（arm）
+## 检查回答质量
 
-要得到可审查的结论，请提交两边并传入完整的 commit SHA，让基准与候选成为彼此不同、有名称的状态。`--base` 与 `--cand` 也接受 checkout 目录；未提交的变更会被哈希进 arm 的键值，所以续跑时不会混入同一棵树的两种状态。除非传入 `--base-not-ancestor-ok`，基准必须是候选的祖先。`--env K=V` 应用于两边，`--cand-env` 只应用于候选，`--base-env` 只应用于基准。`--model` 接受目录中的模型 id 或 checkpoint 目录。含有 `.verify-own-venv` 标记的 checkout，其服务器会在自己的虚拟环境中运行，这就是测量依赖升级的方式。
+改到 kernel、缓存、调度，或任何可能影响模型输出的地方时要跑。先提交改动，base 必须是它的祖先。
 
-### 阶段
+```bash
+export GPUQ_DIR="$HOME/.cache/yunshu/gpuq"
+export YV_BUILD_ROOT="$HOME/yunshu-ci/build"
+export YV_KLD_CACHE="$HOME/yunshu-ci/kld-cache"
 
-一个 suite 按下列顺序执行阶段：`smoke`、`probe`、`identity`、`apc`、`quality`、`kld`、`kld_ref`、`kld_ref_decode`、`speed`、`speed_long`、`conc`、`memory`、`memory_long`、`longqa`、`round_profile`。失败的阶段会连同数字一并报告。
+uv run scripts/dev/yunshu-verify quality /path/to/mlx-model --base main --calibrate
+uv run scripts/dev/yunshu-verify quality /path/to/mlx-model --base main --cand HEAD
+```
 
-| 阶段 | 做什么 | 通过条件 |
-|---|---|---|
-| `smoke` | 两边都能服务并回答。`--engaged log:REGEX`（候选服务器日志中的一行）或 `spec:MODE`（正在使用的推测模式）证明候选路径确实运行 | 都能回答，且每个 `--engaged` 检查都命中 |
-| `probe` | 每边几个短的冷启贪婪解码。比较两边引擎自己的轮次计数（每轮 token 数与接受直方图、每轮节点数、轮数） | 计数完全相同；每轮毫秒数在 `--probe-ms-tol`（默认 3%）之内。没有计数的一边，若 suite 同时运行 `speed` 则为 INCONCLUSIVE，否则为 FAIL |
-| `identity` | 八个提示的贪婪摘要（短的算术与散文、代码、两段中文，以及 1K、2K、8K 的参考笔记，后两者含一个追问轮次），涵盖文本、推理、工具调用、结束原因与 token 数。候选关闭草拟后的结果必须等于开启时的结果 | 每个摘要与提示 token 数都相等 |
-| `apc` | 从前缀缓存服务的热请求必须等于冷请求，并报告 `cached_tokens > 0` | 命中等于未命中 |
-| `quality` | 成对的 MMLU-Pro，基准与候选交错执行。仅限发布 suite | 两边都为所有题目打分，且答对题数差距在一题之内 |
-| `kld` | 固定窗口上的教师强制 top-k logprobs | KL 散度与 top-1 一致率在该 cell 的界限内 |
-| `kld_ref` / `kld_ref_decode` | 以同一套采集对照参考比较（基准树加上密集 fp32 注意力），语料为固定的 8K 与 32K 真实文档。`kld_ref` 检查预填路径，`kld_ref_decode` 检查解码路径（每次一个 token，经过已服务的解码 kernel） | `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps`，且与参考的 top-1 一致率不低于基准（超出测量噪声的部分）；窗口不完整则失败。没有采集 hook 的模型家族不适用 |
-| `speed` | 三种提示长度下的冷与热 TTFT、解码 tok/s，以及追问轮次的 TTFT 与解码速率，基准与候选交错轮次。报告中位数、成对差值与噪声估计 | 没有任一指标变差超过 2% 与测量噪声两者较大者；回归会以额外轮次确认；噪声高于 5% 为 INCONCLUSIVE |
-| `speed_long` | 32K 与 128K 的同样测量 | 同 `speed` 的规则 |
-| `conc` | 两个同时发出的 32K 请求 | TTFT 与解码都在基准的 10% 之内 |
-| `memory` / `memory_long` | 上下文阶梯（8K 至 32K；32K 至 128K）上的峰值与空闲占用 | 候选在每个指标上最多比基准多 3% 加 0.25 GiB |
-| `longqa` | 32K 与 128K 的针（needle）检索，每题一个冷请求 | 答对题数与基准相差在一题之内 |
-| `round_profile` | 仅候选，属诊断：round driver 的 GPU 空档与阶段剖析 | 证据完整；它不是速度结论 |
+第一条 `quality` 命令每个模型只需执行一次，它测量“仅仅调换运算顺序”会让数字波动多少。第二条命令把你的提交与 `main` 比较。
 
-KLD 容差使用测量得到的 `eps` 与 top-1 噪声（文件不存在时默认为 0.002 与 0.003）。
+这项检查把模型给每个下一个 token 的概率，与用更高精度算出的参考值比较。所有产生 token 的方式都会比较：读提示、写回复、多个请求同时进行、speculative decoding（先猜测再验证），以及从前缀缓存恢复之后。
 
-### Suite
+| 退出码 | 含义 |
+|---|---|
+| `0` | PASS |
+| `1` | FAIL |
+| `2` | INCONCLUSIVE：缺少数据，或某条路径没有运行 |
+| `3` | 任务仍在运行（配合 `--no-wait`） |
 
-`quick`、`decode`、`prefill`、`scheduler`、`full`、`long`、`long-gate`、`long-speed`、`tiny`、`memory`、`zh`、`console-identity`、`probe`、`quality`、`quality-think`、`kld`、`kld-ref`、`kld-decode` 与 `round_profile` 是 suite；`--suite identity,speed`（以逗号分隔的阶段清单）会按标准顺序执行那些阶段。`yunshu-verify ab --help` 会列出它们与其阶段。
+只有 PASS 的改动可以发布。把数字写进提交信息。
 
-### 续跑与结论
+<Callout type="warn" title="很耗内存和时间">
+参考值要用 32 位浮点数加载模型权重，所需内存是正常推理的数倍。采集任务依次执行，可能耗时数小时。建议先用小模型尝试。
+</Callout>
 
-每个阶段都会边执行边写下证据。只有当工作干净结束且记录完整时，单元的证据才算数；提前结束的工作不留下证据，该阶段失败。再次执行同一条命令会重新连接到仍在运行的工作，并沿用已完成的轮次。若在既有标签下改变基准、候选、环境、suite 或模型，会被拒绝，所以请换一个新标签。
+## 比较速度和输出
 
-`verdict.json` 包含标签、两个 commit、环境、suite、模型、整体结果、失败的阶段与各阶段的状态、原因和数字。`verdict.md` 是给人看的摘要。
+`ab` 构建两个提交，轮流用它们启动模型，最后给出一个涵盖输出、速度、内存的结论。
 
-## 与原生 MLX 比较准确度
+```bash
+uv run scripts/dev/yunshu-verify ab --base <base-sha> --cand <candidate-sha> \
+  --model /path/to/mlx-model --suite decode --label my-change
+uv run scripts/dev/yunshu-verify ab --help
+```
 
-与同一检查点上的原生 MLX 或 `mlx-vlm` 是否等价，分三个层级检查，由最便宜、最敏感的开始。300 题的基准测试约有 13 题的 95% 噪声，单靠它看不出细微的数值漂移。
+退出码 `0` 是 PASS，`1` 是 FAIL，`2` 是工具或机器出错，`3` 是 INCONCLUSIVE。重新运行同一条命令会复用已完成的部分。
 
-| 层级 | 比较对象 | 敏感于 |
-|---|---|---|
-| 1 | 固定文本上的下一个 token 分布（teacher forcing）：KL divergence 与 top-1 一致率 | 非常小的数值漂移 |
-| 2 | 50 个固定提示词、最多 256 token 的贪婪续写 | 第一个不同的 token |
-| 3 | 成对的下游评测（GSM8K、IFEval、MMLU-Pro、needle 检索、工具调用），逐题配对，使用 McNemar 检定与信赖区间 | 任务层级的差异 |
+报告速度数字时，请写明 Mac 型号、macOS 版本、模型和重复次数。同时证明新路径确实运行过，例如附上计数器或日志。
 
-参考基准永远是同一检查点上、未加载任何 Yunshu kernel 的原生 `mlx-vlm`，而且运行时会断言这一点。候选版本是与「原生 MLX 对自己」的差异相比：重复运行是位精确的，所以任何非零差异都是真实的路径差异；但只要更改批量大小或预填区块大小，平均 KL divergence 就已经会移动约 1e-3 到 3e-3，top-1 一致率降到约 98.8%。这就是数值上合理实作的尺度。
+## 在控制台查看结果
 
-第 1 层的通过条件：
+控制台的“质量验证”页面读取已保存的结果。把 `YUNSHU_VERIFY_RESULTS` 设为结果文件夹。该页面需要带 `admin` 权限的密钥。
 
-- 平均 KL divergence 不超过原生对原生基准线的两倍，中位数与第 99 百分位数也一样；
-- top-1 一致率至少 98.4%；
-- perplexity 变化不超过 0.5%；
-- 工具的硬性条件（历史记录；上线规则是上述质量闸门）：使用推测解码时，多 token 的验证区块必须与单 token 解码位相同，因此起草打开等于起草关闭。
+## 下一步
 
-第 2 层：起草打开与关闭时，50 个提示词必须完全相同，且与参考基准的吻合数不得低于同一检查点已记录的基线。
-
-第 3 层以带区间的成对差异报告，等价的路径在约 200 到 300 题的成对集合上必须在一题以内一致。不会为每次改动都重跑完整基准测试。
-
-## 验证代理与 API 行为
-
-客户端依赖的行为是以官方工具验证，而不是假设：
-
-- 单元测试（`tests/unit`）涵盖请求与响应的形状，其中一个测试会把已安装的 `openai` 与 `anthropic` SDK 类型的每个请求参数与请求模型比对，所以新的 SDK 字段若既不支持也没有列为忽略，CI 就会失败。
-- 路由覆盖测试：当应用程序注册了某个路由，却没有任何检查或经审查的豁免提到它时就会失败。
-- 发布关卡会用官方 SDK 通过 HTTP 驱动已安装的构建版本；见[发布关卡](/docs/developers/release-gate)。
-
-## 控制台的验证页面
-
-控制台的验证页面（`#/qa`，位于诊断之下）只读地读取结果存储，从不写入。它需要设置 `YUNSHU_VERIFY_RESULTS` 为存储目录，并具有 `admin` 权限；否则页面会说明如何设置。
-
-- **运行记录与所选运行**：最近的运行、判定与格子计数。选取一次运行会列出它的失败格子与原因。
-- **A/B 对比**（层级为 `ab` 的运行）：基准与候选的提交、套件、标签、GPU 时间与模型加载次数；每个阶段中每个指标（附上上下文长度）的成对变化与噪声，以及按轮次列出的各臂格子。
-- **收据**：所选运行的每个格子，含判定与原因；每个格子下方是折叠起来的原始探测摘要。
-- **趋势**：所选指标在最近几次运行的折线图；上方可选序列（若指标在多个上下文长度下测量，还可选上下文长度）。每个点是一次运行的值，附提交与时间。
-- **覆盖率**：每个来源种类最近的结果，以及最近几次运行中各状态的项目数，绿色比例以折线呈现。
-
-同样的数据也可从引擎的 `/v1/yunshu/qa/...` 路由获取；仓库指南 `docs/guides/VERIFICATION.md` 列出了这些路由。
-
-完整指令与品质程序请见[验证参考](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VERIFICATION.md)。
-
-## 相关页面
-
-- [发布关卡](/docs/developers/release-gate)
-- [贡献指南](/docs/developers/contributing)
-- [架构](/docs/developers/architecture)
+- [与原版 MLX 的精度对比](/docs/developers/accuracy)
+- [参与开发](/docs/developers/contributing)
+- [全部命令与规则](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VERIFICATION.md)

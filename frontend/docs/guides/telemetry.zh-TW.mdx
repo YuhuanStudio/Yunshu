@@ -1,107 +1,103 @@
 ---
-title: 主機遙測與能耗
-description: 啟用本機 Apple Silicon 功耗、GPU 與溫度取樣器，從 API、CLI 與 Prometheus 讀取，並了解逐請求能耗估計的意義。
+title: 看伺服器與 Mac 的狀態
+description: 查看伺服器正在做什麼、打開功耗與溫度讀數，並用 Prometheus 收集數字。
 ---
 
-`YUNSHU_TELEMETRY=on` 會啟用本機背景取樣器（預設 1 Hz）。它不需要 root、不會匯入 MLX，且只在自己的 `yunshu-host-telemetry` 執行緒上進行原生呼叫，不在推論執行器內。沒有任何取樣資料會離開這台機器。
+這一頁教你看一台正在跑的 Yunshu 伺服器。請求和記憶體隨時看得到。功耗和溫度要打開一個設定才有。
 
-## 啟用
+## 看現在正在做什麼
 
-<Steps>
-<Step>
+```bash
+yunshu status
+yunshu top
+```
 
-在環境變數或設定檔中設定 `YUNSHU_TELEMETRY=on`（可另外設定 `YUNSHU_TELEMETRY_INTERVAL_S`）。
+`yunshu status` 印一份摘要：載入了哪些模型、用了多少 GPU 記憶體、有幾個請求在跑。`yunshu top` 會持續更新畫面。只想看一次用 `yunshu top --once`，要給程式讀用 `yunshu --json top`。
 
-</Step>
-<Step>
+在主控台打開「引擎」。「總覽」、「請求」和「診斷」把同樣的資訊畫成圖表和清單。
 
-重新啟動伺服器。這兩個設定都需要重新啟動。
+程式可以讀 `GET /v1/yunshu/status`。欄位列在 [Extensions](/docs/api/extensions) 頁。
 
-</Step>
-<Step>
+## 打開功耗與溫度讀數
 
-用 `GET /v1/yunshu/host`、`yunshu top` 或 `/metrics` 讀取取樣器。
+1. 把設定存起來。
 
-</Step>
-</Steps>
+   ```bash
+   yunshu config set telemetry on
+   ```
+
+2. 重新啟動伺服器。用登入服務的話，執行 `yunshu service restart`。
+3. 執行 `yunshu top`。會多一行 `Power`，列出瓦數、GPU 時脈和晶片溫度。
+
+讀取不需要管理者密碼，數字也不會離開你的 Mac。預設是關閉的，因為取樣可能讓回覆的第一個 token 稍微慢一點。
 
 | 設定 | 預設 | 作用 |
 |---|---|---|
-| `YUNSHU_TELEMETRY` | `off` | `on` 啟動取樣器；需重新啟動 |
-| `YUNSHU_TELEMETRY_INTERVAL_S` | `1.0` | 取樣間隔（秒），最小 0.1；需重新啟動 |
+| `YUNSHU_TELEMETRY` | `off` | `on` 開始讀取 |
+| `YUNSHU_TELEMETRY_INTERVAL_S` | `1.0` | 兩次讀取間隔幾秒，最少 0.1 |
+| `YUNSHU_OBSERVE` | 關閉 | 連同[除錯](/docs/guides/debugging)功能一起打開讀數 |
 
-<Callout type="info">
-預設為關閉。一次 27B 的 A/B 顯示解碼速度在雜訊範圍內相同，但在 1K 純文字情境中，後續請求的 TTFT 有小而一致的代價，因此保持為選用項目。這些數字未記錄在基準測試紀錄中，因此此處不引用。
-</Callout>
+## 讀數值
 
-IOReport 與 HID 存取的實作衍生自 [pierre427/mlx2](https://github.com/pierre427/mlx2)（Apache-2.0），macOS 27 的計數器目錄衍生自 [vladkens/macmon](https://github.com/vladkens/macmon)（MIT）。聲明見 `THIRD_PARTY_NOTICES.md` 與 `vendor.json`。
+```bash
+curl http://localhost:8000/v1/yunshu/host
+```
 
-## 主機 API 與 CLI
-
-`GET /v1/yunshu/host` 使用主控台權限（`can_manage_models`）。它保留既有的 `thermal`、`power`、`memory` 與 `memory_pressure` 欄位（15 秒快取），並新增擁有獨立 1 Hz 快取的 `telemetry`：
+回應有散熱狀態、電源來源、記憶體和記憶體壓力。其中 `telemetry` 這一段長這樣：
 
 ```json
 {
-  "telemetry": {
-    "state": "ok",
-    "sampled_at": 1791400000.0,
-    "interval_s": 1.0,
-    "watts": {"cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "reported_domains_sum": 37.0},
-    "gpu": {"frequency_mhz": 900.0, "active_residency_ratio": 0.75},
-    "temperature": {"state": "ok", "die_max_c": 70.0, "die_mean_c": 65.0, "battery_c": null},
-    "reasons": {}
-  }
+  "state": "ok",
+  "interval_s": 1.0,
+  "watts": { "cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "reported_domains_sum": 37.0 },
+  "gpu": { "frequency_mhz": 900.0, "active_residency_ratio": 0.75 },
+  "temperature": { "state": "ok", "die_max_c": 70.0, "die_mean_c": 65.0, "battery_c": null },
+  "reasons": {}
 }
 ```
 
-- 功率是區間能量除以經過的秒數。`reported_domains_sum` 是所回報的 CPU、GPU、ANE 與 DRAM 通道總和，不是 SoC 封裝功耗，也不是插座端功率。
-- GPU MHz 以執行中的 DVFS 停留時間加權。活躍比例的分母包含閒置停留時間。
-- 缺少的計數器會是 `null` 並附原因，絕不編造零值。無法取得、已停用或過期的遙測會回傳 `state: unknown` 與 `reason`。功率只有部分涵蓋時回傳 `state: partial`；溫度可以獨立為 unknown。
+- `reported_domains_sum` 是 CPU、GPU、神經引擎和記憶體讀數的總和。它不是 Mac 從插座抽的電。
+- `active_residency_ratio` 是 GPU 有在工作的時間比例。
+- 讀不到的值是 `null`，原因寫在 `reasons`。不會用 0 代替。
+- `state` 是 `ok`、少了某些功耗值時是 `partial`，或是附上 `reason` 的 `unknown`。
 
-`yunshu top` 用已設定的 API 金鑰讀取這些快取欄位並顯示熱狀態。`yunshu top --once` 印出一幀，`yunshu --json top` 輸出一份 JSON 快照。未知的值仍會顯示。CLI 本身不會取樣硬體。
+一旦你設了權杖或 API 金鑰，請求就要帶上它，而且需要管理權限。
 
-## 逐請求能耗估計
+## 估算一個請求用了多少能量
 
-`x_yunshu.energy` 與 `/v1/yunshu/requests/recent` 提供 schema `yunshu.energy.v1`。閘道會在 MLX 執行緒之外填入。每個 `prefill` 與 `decode` 物件都回報 `joules`、`joules_per_token`、`gpu_watts_mean`、`coverage_ratio` 與 `extrapolated_s`。
+打開讀數後，每個回應的 `x_yunshu.energy` 會帶一份估算。讀提示詞（`prefill`）和寫回覆（`decode`）各一段，裡面有 `joules` 和 `joules_per_token`。
 
-- 預填使用未命中快取的提示詞 token；解碼使用生成的 token。預填結束時間戳記（若沒有則用第一個 token）用來區分兩個階段。排隊時間不計入。
-- 方法 `host_window_gpu_plus_dram` 對取樣的 GPU 與 DRAM 功率積分，並在階段邊界裁切區間。尚未結束的尾端最多使用兩個取樣間隔的最新功率。很短的階段只是取樣解析度下的估計。
-- 缺少涵蓋、讀值過期或沒有階段時鐘時，回傳 `null` 焦耳並附原因。CPU 與 ANE 另外回報，不計入請求能耗。
-- 歷史上限為 7,200 個區間；更舊的請求可能失去涵蓋。
+估算只計算各階段時間內的 GPU 與記憶體功耗，也包含 Mac 同時在做的其他事。同時執行的請求共用同一份能量，所以不要把它們的數字加起來。
 
-<Callout type="warn">
-這些是包含背景活動與閒置功耗的主機能耗視窗。並行請求的視窗會重疊，且並未獨立計量，因此把收據加總可能重複計入同一份主機能耗。比較效率時請使用序列式的基準測試格。取消的請求只回報實際觀察到的引擎計時，而非預測值。
-</Callout>
+讀數沒有涵蓋到的階段，`joules` 是 `null`，並附原因。
 
-## Prometheus
+## 用 Prometheus 收集數字
 
-需驗證的 `/metrics` 抓取會新增：
+```bash
+curl http://localhost:8000/metrics
+```
 
-- `yunshu_gpu_watts`、`yunshu_reported_domains_watts`
-- `yunshu_gpu_frequency_mhz`、`yunshu_gpu_active_residency_ratio`
-- `yunshu_die_temperature_celsius`（最高晶片溫度）
-- `yunshu_request_energy_joules_total{phase="prefill|decode"}`（估計值的本次執行期間的總和）
+伺服器沒有權杖也沒有金鑰時，`/metrics` 是開放的。之後就要帶權杖，或有管理權限的金鑰。常用的指標：
 
-未知的 gauge 會被省略。請求計數器只在請求完成時更新一次，不會在抓取時更新，並帶有上述重疊視窗的限制。
+- `yunshu_http_requests_total`、`yunshu_errors_total`、`yunshu_requests_finished_total`
+- `yunshu_tokens_total`、`yunshu_kv_cached_prompt_tokens_total`
+- `yunshu_gateway_active_requests`、`yunshu_memory_admission_held`、`yunshu_gpu_busy_seconds_total`
+- `yunshu_apc_resident_bytes`、`yunshu_apc_disk_bytes`
 
-## macOS 27 功耗計數器
+打開讀數後還會有 `yunshu_gpu_watts`、`yunshu_reported_domains_watts`、`yunshu_gpu_frequency_mhz`、`yunshu_gpu_active_residency_ratio`、`yunshu_die_temperature_celsius` 和 `yunshu_request_energy_joules_total`。
 
-在 macOS 27 上，沒有 Apple 授權（entitlement）時，Energy Model 的 CPU 與 ANE 計數器可能凍結。Yunshu 在 macOS 27 使用 macmon 的、依驅動程式驗證過的 CLPC 純量 IOReport 目錄（上游已在 27.0 與 27.0.1 驗證），並優先採用有效的 CLPC CPU、GPU 與 ANE 差值而非舊值。未知的驅動程式或 OS 目錄絕不猜測。當沒有有效且驗證過的差值時，macOS 27 以上的 CPU 與 ANE 值會是 unknown 並附原因，其他有效的領域仍可使用，因此凍結的零值不會被當成實測功耗。不需要 root、Apple entitlement、SMC 存取或 MLX 呼叫。
+## 草稿器幫不上忙時收到提醒
 
-晶片溫度優先使用 HID `tdie` 感測器；沒有 `tdie` 值時，改用 `pACC`、`eACC` 與 `GPU MTR Temp Sensor` 名稱，且不混用不同的感測器家族。
+草稿器是一個小幫手，先猜接下來的字，讓回覆快一點。模型會檢查每一個猜測，所以草稿器變差只會變慢。
 
-## 限制與驗證方式
+Yunshu 會記住每個模型平常有多少猜測被接受。降到一半時，`yunshu status` 會印出 `Drafter:` 那一行，主控台也會發出警示。`GET /v1/yunshu/status` 列在 `drafter_alarms`。
 
-- 能耗是主機視窗的估計，不是逐行程計量（見上方警告）。
-- 要評估取樣器的額外負擔，請在固定的 commit 上以明確的 `off` 基準對比明確的 `on` 候選，在 1K 與 32K 各至少做三次交錯重複。只有速度結論不能證明感測器運作正常，還要檢查實際執行的主機證據。
-- 基準測試工具（`tfbench`、`yunshu-verify ab`）會保留完整收據，加上解碼的 `joules_per_token` 與 `gpu_watts_mean`；舊的 `yv` 在 `efficiency` 下回報各組的中位數，但不用來決定速度是否通過。關卡說明見[驗證](/docs/developers/verification)。
+## 不用輪詢，直接接收變化
 
-## 草稿模型接受率
+`GET /v1/yunshu/events?topics=status,host,memory,requests,downloads` 是一條變化串流，主控台用的就是它。沒有管理權限的金鑰只收得到 `status` 和 `requests`。
 
-推測解碼不改變輸出，所以草稿模型不再被接受時只表現為速度下降。引擎依模型把被接受的草稿 token 比例與平常水準比較（基線從先前的流量學到，重啟後保留）。降到平常一半時，`/v1/yunshu/status` 的 `drafter_alarms` 會列出該模型，主控台記錄一則警示，`yunshu status` 也會說明。
+## 接著看
 
-## 主控台變更串流
-
-主控台訂閱 `GET /v1/yunshu/events?topics=status,host,memory,requests,downloads`。每個主題的訂閱者共用一個取樣器；內容改變就送出，每十秒重新整理。請求執行時狀態每秒取樣四次，其他時候一次。緩慢的分頁只收到最新內容與 `skipped` 次數。
-
-每條連線以 `hello` 和完整快照開始。串流失敗或十三秒沒有資料時，主控台退回輪詢並退避重試。分頁隱藏二十秒後關閉串流。`?push=0` 可強制輪詢。
+- [除錯](/docs/guides/debugging)
+- [疑難排解](/docs/guides/troubleshooting)
+- [維運 API](/docs/api/operations)

@@ -1,87 +1,121 @@
 ---
 title: 程式碼執行
-description: 啟用 Anthropic code_execution 工具，讓模型撰寫的指令在你的 Mac 上於 sandbox-runtime 內執行，並了解其容器、檔案與限制。
+description: 讓模型在你 Mac 的沙箱裡執行程式，並傳入、取回檔案。
 ---
 
-Anthropic 的 `code_execution_20250522`、`_20250825`、`_20260120` 與 `_20260521` 工具會在這台機器上、Anthropic 的 [sandbox-runtime](https://github.com/anthropics/sandbox-runtime)（`srt`）內執行。此功能預設為關閉。沙箱如何建構，請見[程式碼執行沙箱](/docs/internals/code-execution-sandbox)。
+程式碼執行讓模型在你的 Mac 上寫程式、執行，再根據輸出回答。它可以做計算、處理你傳給它的檔案，也能把檔案交還給你。這個功能預設關閉。
 
-## 啟用
+程式在沙箱裡執行，也就是一個隔離的空間，只能改動自己的工作資料夾。
 
-<Steps>
-<Step>
+## 開啟功能
 
-安裝沙箱執行環境。需要 Node 22.12 或更新版本，`srt` 是選用的相依套件。
+1. 安裝 Node.js 22.12 以上版本，再安裝沙箱執行環境。
 
 ```bash
 npm install -g @anthropic-ai/sandbox-runtime
 ```
 
-</Step>
-<Step>
-
-啟用程式碼執行並啟動服務：
+2. 先檢查，再開啟功能啟動伺服器。`yunshu doctor` 裡有一行叫 **code execution**。
 
 ```bash
-yunshu serve -m <model> --set code_execution=1
+yunshu doctor
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --set code_execution=1
 ```
 
-</Step>
-<Step>
+在主控台，開啟**對話**，打開 **+** 選單，啟用**程式碼直譯器**。
 
-執行 `yunshu doctor`，查看「code execution」那一列，會顯示 `srt` 版本與自我測試結果。
+## 從程式要求執行程式碼
 
-</Step>
-</Steps>
+在 Messages API 宣告這個工具，不需要 beta 標頭。
 
-| 設定 | 預設 | 意義 |
-|---|---|---|
-| `YUNSHU_CODE_EXECUTION` | `false` | 提供此工具。關閉時：宣告它的請求會得到指出此設定的 `400`。開啟但沒有 `srt` 時：回傳 `503`（`api_error`）並附安裝指令。指令絕不會在 `srt` 之外執行。 |
-| `YUNSHU_CODE_EXECUTION_ROOT` | `~/.yunshu/sandbox` | 每個容器一個子目錄，權限 0700。 |
-| `YUNSHU_CODE_EXECUTION_TIMEOUT` | `60.0` 秒 | 每次呼叫的牆上時間（同時是 CPU 時間上限）；逾時為 `execution_time_exceeded`。 |
-| `YUNSHU_CODE_EXECUTION_MEMORY_MB` | `2048` | 該次呼叫整個行程群組的常駐記憶體，每 100 ms 取樣一次；超過就終止該呼叫。 |
-| `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` | 未設定 | 沙箱可連線的主機，以逗號分隔（`example.com`、`*.example.com`、`host:443`）。未設定：完全沒有網路，包含 loopback。 |
-| `YUNSHU_CODE_EXECUTION_TTL_MIN` | `20.0` | 容器閒置多少分鐘後，連同其檔案一併刪除。 |
+```bash
+curl http://localhost:8000/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "max_tokens": 2048,
+    "tools": [{"type": "code_execution_20250825", "name": "code_execution"}],
+    "messages": [{"role": "user", "content": "Use Python to add the primes below 1000."}]
+  }'
+```
 
-## 從 Messages API 使用
-
-在 [Messages](/docs/api/messages) 請求中宣告此工具，不需要 beta 標頭：
+回應會列出執行了什麼、輸出了什麼，以及答案：
 
 ```json
-{"type": "code_execution_20250825", "name": "code_execution"}
+{
+  "content": [
+    {"type": "server_tool_use", "id": "srvtoolu_...", "name": "bash_code_execution", "input": {"command": "python3 -c '...'"}},
+    {"type": "bash_code_execution_tool_result", "tool_use_id": "srvtoolu_...",
+     "content": {"type": "bash_code_execution_result", "stdout": "76127\n", "stderr": "", "return_code": 0, "content": []}},
+    {"type": "text", "text": "The sum is 76127."}
+  ],
+  "container": {"id": "...", "expires_at": "..."}
+}
 ```
 
-模型會得到兩個子工具：`bash_code_execution` 與 `text_editor_code_execution`（`view`、`create`、`str_replace`）。回應會依 Anthropic 文件帶有 `server_tool_use` 區塊，以及 `bash_code_execution_tool_result` 或 `text_editor_code_execution_tool_result` 區塊。串流的方式相同：子工具輸入以 `input_json_delta` 傳送，每個結果區塊則整個放在一個 `content_block_start` 中。回應也帶有 `container: {id, expires_at}`（串流時位於 `message_delta.delta`）。
+Responses API 用 `code_interpreter`。託管版的 `shell` 工具（`"environment": {"type": "container_auto"}`）也可以。
 
-- **容器。** 將 `container: "<id>"`（或 `{id}`）傳回來即可保留工作目錄。未知或已過期的 id 會是 `400`。容器在閒置 TTL 後刪除，總量上限為 2 GiB（最舊的先刪）。
-- **檔案。** `container_upload` 內容區塊會把 [Files API](/docs/api/files) 的檔案複製到工作目錄。每次 bash 呼叫都有全新的 `$OUTPUT_DIR`；其頂層檔案會變成 Files API 項目，以 `bash_code_execution_output {file_id}` 回傳（用 `GET /v1/files/{id}/content` 下載）。若輸出檔被 Files 儲存區拒絕（磁碟低於可用空間保留量，或儲存區已滿），不會被默默丟棄：結果的 stderr 會列出檔名、大小、原因與仍需的空間。
-- **輸出限制。** stdout 與 stderr 各自在 64 KiB 截斷（並標記）。stdout 與 stderr 合計超過 1 MiB 的呼叫會被終止（`output_file_too_large`）。背景行程會隨該次呼叫結束。指令看到的環境變數只有 `PATH`、`HOME`（容器）、`TMPDIR`、`OUTPUT_DIR` 與地區設定變數，絕不包含伺服器的環境。
+```bash
+curl http://localhost:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "Use Python to add the primes below 1000.",
+    "tools": [{"type": "code_interpreter", "container": {"type": "auto"}}]
+  }'
+```
 
-## Python、REPL 狀態與程式化工具呼叫
+## 在請求之間保留檔案和狀態
 
-`20250522` 只有一個 Python 工具（`code_execution`，每次呼叫全新行程）。`20250825` 有 bash 與文字編輯器（客戶端工具在 `allowed_callers` 列出 code execution 呼叫者時再加 Python，同樣每次全新）。`20260120` 與 `20260521` 三者皆有，且 Python 行程與容器同生命週期：變數與 import 在呼叫之間保留。逾時、記憶體超限、輸出超過 1 MiB、閒置 10 分鐘、刪除容器，或超過四個容器各持有一個行程時，行程會被殺掉並乾淨地重啟。
+每個回應都會附上 container，也就是程式執行時的工作資料夾。把它的 id 帶回去就能接著用：Messages 用 `"container": "<id>"`，Responses 把 `{"type": "auto"}` 換成那個 id。
 
-工具若設 `"allowed_callers": ["code_execution_20260120"]`，就成為直譯器中的 `async` Python 函式。程式碼 await 它時，該回合以 `stop_reason: "tool_use"` 結束，每個呼叫一個帶 `caller: {type, tool_id}` 的 `tool_use` 區塊。帶著 `container` 把結果送回，回應就接著給出 `code_execution_tool_result`。cell 最多等候 270 秒；單一 cell 最多 256 次呼叫。
+container 閒置 20 分鐘後會連同檔案一起刪除。
 
-## OpenAI Responses 與容器
+- 要給程式一個檔案，先用 [Files API](/docs/api/files) 上傳。接著在 Messages 加一個 `container_upload` 區塊，或在 Responses 的 container 裡列出 `file_ids`。
+- 要拿回檔案，讓程式把它存下來。Messages 用 `$OUTPUT_DIR` 目錄，回應裡會有可下載的檔案 id。
+- Responses 的工作資料夾也叫 `/mnt/data`，檔案會以引用的形式附在回答裡。
 
-同一個設定下，[Responses](/docs/api/responses) 請求可宣告 `{"type": "code_interpreter", "container": {"type": "auto"}}`（或 `cntr_` id）與託管的 `{"type": "shell", "environment": {"type": "container_auto"}}`。回應有 `code_interpreter_call`、`shell_call`、`shell_call_output` 項目、對應的串流事件，以及程式碼產生的檔案的 `container_file_citation` 註解；背景模式也可用。容器有 OpenAI containers API（`/v1/containers`，含檔案）；`expires_after`、`memory_limit`、`network_policy` 只能縮小上述設定。詳見[伺服器端工具](/docs/api/server-tools)。
+使用 `code_execution_20260120`、`_20260521` 和 `code_interpreter` 時，Python 工作階段的變數會跨呼叫保留。較舊的工具版本只保留檔案。
 
-## 沙箱允許什麼
+## 讓程式呼叫你自己的工具
 
-- **寫入：** 僅限容器目錄。
-- 讀取只允許容器、請求附檔、直譯器前綴與唯讀系統根目錄（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）。共用暫存目錄、`/opt`、使用者檔案與其他容器不可讀取。
-- **網路：** 除非列出，否則沒有。loopback 永遠無法連線，且允許的名稱無法解析到私有網段。
-- **其他：** Unix socket、Apple Events 與 `open` 皆關閉。
+在你的工具上加 `"allowed_callers": ["code_execution_20260120"]`。模型寫的程式就能把它當 Python 函式 `await`，需要時呼叫很多次。你的程式會收到一般的 `tool_use` 區塊，把結果連同 `container` 送回去即可。
 
-違規事件只以中繼資料記錄（容器 id、回傳碼、位元組數）；指令、輸出與檔案內容絕不寫入日誌。
+## 限制
 
-<Callout type="warn">
-允許的網域清單不會檢查流量內容。允許像 `github.com` 這樣範圍廣的主機仍可能洩漏資料，所以請讓清單盡量短。
+| 限制 | 數值 | 設定 |
+|---|---|---|
+| 每次執行時間 | 60 秒 | `YUNSHU_CODE_EXECUTION_TIMEOUT` |
+| 每次執行記憶體 | 2048 MB | `YUNSHU_CODE_EXECUTION_MEMORY_MB` |
+| 閒置多久後刪除 | 20 分鐘 | `YUNSHU_CODE_EXECUTION_TTL_MIN` |
+| 可連線的主機 | 無 | `YUNSHU_CODE_EXECUTION_NETWORK_ALLOW` |
+| container 位置 | `~/.yunshu/sandbox` | `YUNSHU_CODE_EXECUTION_ROOT` |
+| 模型看得到的輸出 | stdout、stderr 各 64 KiB | |
+| 超過就中止執行的輸出量 | 1 MiB | |
+| 單一 container 的檔案 | 1 GiB | |
+| 所有 container 的檔案 | 2 GiB，先刪最舊的 | |
+
+## 程式做不到的事
+
+- 不能寫到 container 以外的地方。
+- 不能讀你的家目錄、金鑰、其他磁碟或其他 container。它能讀自己的 container、你給的檔案、Python 和系統資料夾。
+- 沒有網路，連你自己的 Mac 也連不到，除非你列出主機。本機與區網位址一律擋住。
+
+<Callout type="warn" title="列入清單的主機就是一扇開著的門">
+Yunshu 不會檢查送往允許主機的內容。模型寫的程式可能把你的檔案送過去。清單要短、要精確。
 </Callout>
 
-## 與 Anthropic 容器的差異
+## 和託管版本的差異
 
-- 是 macOS，不是 Linux x86_64。Python 是 Yunshu 所使用的直譯器（僅標準函式庫，沒有 pandas 或 numpy）。
-- 沒有 Content Credentials。
-- 沒有 Content Credentials、容器 skills 與 OpenAI 的 `programmatic_tool_calling`。
-- 沙箱在 macOS 的 `sandbox-exec` 下執行，Apple 已將它標為棄用；`srt` 是 0.0.x 版本（已測試：0.0.81）。
+- 程式在 macOS 上執行，不是 Linux。
+- Python 只有標準函式庫，沒有 numpy 或 pandas。
+- 不支援 container skills。
+- 功能沒開時請求回 `400`，缺少沙箱執行環境時回 `503`。程式絕不會在沙箱外執行。
+- 沒有設定 token 或 API 金鑰時，區域網路上的其他電腦會被拒絕。
+
+## 接下來
+
+- [伺服器端工具](/docs/api/server-tools)
+- [沙箱的做法](/docs/internals/code-execution-sandbox)
+- [Files API](/docs/api/files)

@@ -138,7 +138,9 @@ async def main(args) -> int:
     loop = asyncio.get_running_loop()
     cold = []
     for p, n in turns:
-        await asyncio.sleep(1.0)  # a store that follows a reply must land before it is dropped
+        await asyncio.sleep(
+            1.0
+        )  # a store that follows a reply must land before it is dropped
         await loop.run_in_executor(engine._executor, forget, engine)
         cold.append(await run_turn(engine, p, n))
     for i, (w, c) in enumerate(zip(warm, cold, strict=True)):

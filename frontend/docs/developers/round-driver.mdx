@@ -1,88 +1,76 @@
 ---
 title: Round driver
-description: "The packed-row engine that serves every mlx-vlm model: one forward per step over every decoding row, row-invariant arithmetic, and cost-aware MTP or DFlash drafting for several rows at once."
+description: How many requests share one GPU, with each step reading prompts or writing tokens for the rows that are ready.
 ---
 
-The round driver (`python/yunshu_engine/round_driver/`) serves every language and vision-language model loaded through `mlx-vlm`. Every request is a row. Model structure selects packed Qwen3.5, packed Flash-Next, dense text or generic layers. Packed rows use their declared MTP or DFlash drafter; generic and dense rows can opt into eligible drafters. Concurrent rows share the same driver. Apple Paravirtual Metal uses the generic layer without APC or speculation.
+The round driver is the loop that serves every text and vision model. Several requests can be answered at once without one long prompt stopping the others. The code is in `python/yunshu_engine/round_driver/`.
 
-Each model family is an architecture package under `python/yunshu_engine/arch/<family>/` that declares its capabilities in a manifest (a feature is supported or refused with a reason: MTP, prompt-copy drafting, int8 KV, split-invariant prefill, row adapters, upstream rows) and binds the shared optimized blocks of `python/yunshu_engine/blocks/`. The driver reads those capabilities from the manifest instead of comparing layer names.
+## Rows and steps
 
-## What it does
+Each request is a **row**. A row first reads its prompt into its own cache. Then it joins the decode set, the rows that are writing replies.
 
-Every request is a **row**. A row prefills on its own single-row caches (a `KVCache` per attention layer, an `ArraysCache` per GatedDeltaNet layer, a `KVCache` for its MTP head). When its prompt is done it joins the decode batch (`round_driver/batch.py`, `DecodeBatch`), where all decoding rows share slot buffers:
+The driver advances in **steps**. A step does one kind of work:
 
-- attention K/V in slot buffers per attention layer, the row owning one slot, with capacity that grows in 512-key steps;
-- GDN state and conv window as batch arrays per layer (a join concatenates, a finish takes);
-- the MTP head's KV in the same kind of slot buffers.
-
-`RoundDriver` (`driver.py`) advances rows in **steps**, each one forward of one kind:
-
-- **Decode step**: every decoding row's window (the pending token plus `d >= 0` drafts), right-padded to the longest window. Norms, projections and the MLP run over the packed rows; attention writes all rows' keys with one scatter and reads them with one ragged-attention launch (`kernels/ragged_attention.py`); the GDN conv and recurrence are one batched launch.
-- **Prefill step**: waiting prompts' fixed-size **atoms** (`ROUND_PREFILL_CHUNK` in `engine.py`, 512 tokens; 2048 on Flash-Next), on a grid from the prompt start, cut at the prompt's checkpoints and end. One atom while rows decode; more consecutive full atoms together when no row decodes.
-
-While rows decode and prompts wait, prefill and decode steps alternate one to one. Steps stay single-kind: packing decode rows into the prefill forward measured no better than alternating at the same chunk size on Qwen3.8-27B (2026-09-29).
-
-One row from admission to finish; decode steps alternate with prefill steps of other rows.
+- a **decode step** runs one pass over all decoding rows and gives each at least one new token;
+- a **prefill step** reads pieces of the waiting prompts.
 
 ```mermaid
 flowchart LR
-  A["request becomes a row"] --> B["prefill atoms on its own caches"]
-  B --> C["join decode batch"]
-  C --> D["decode step: packed windows"]
-  D --> E["host walks acceptance, commits kept tokens"]
-  E --> F["MTP head draft with cost-aware depth"]
-  F --> D
-  D --> G["row finishes and leaves the batch"]
+  A["Request becomes a row"] --> B["Prefill pieces on its own cache"]
+  B --> C["Join the decode set"]
+  C --> D["Decode step"]
+  D --> E["Check stop and length"]
+  E --> D
+  E --> F["Row finishes and leaves"]
 ```
 
-### Routing
+Rows join and leave without draining the others.
 
-`runner_build.build_batch_runner` picks the layer when a model loads:
+## Sharing the GPU fairly
 
-- **Apple Paravirtual Metal**: the generic layer, with no APC and no speculation.
-- **Qwen3.5-family or Qwen4 models** (an architecture whose manifest declares a drafter, `registry.is_spec_model_type`) whose language model the packed layer supports (`LoadHooks.wants_round_driver`): the packed Qwen3.5 layer, or the Flash-Next layer for Qwen4. A quantized Qwen3.5 checkpoint whose lane arithmetic self-test fails serves on the generic layer.
-- **Every other model**: the generic layer, one upstream call per row, plain decode. A generic row drafts only when it asks for it (`spec_decode: true`) or `YUNSHU_NGRAM_DEFAULT=1` turns n-gram on. A draft LM (`YUNSHU_DRAFT_MODEL`) or the Gemma-4 assistant (`YUNSHU_GEMMA4_ASSISTANT`) is used when set; otherwise n-gram.
+While rows are decoding, prefill and decode steps take turns. A prefill step then reads at most 512 tokens, so a running reply waits only for that piece. When nothing is decoding, a step reads more.
 
-The draft is chosen separately (`spec_select.choose`). `YUNSHU_DRAFT=off` gives no draft; a DFlash drafter directory or `mtp` selects that path; unset uses a matching DFlash2 drafter when one is found, else the checkpoint MTP head. `YUNSHU_MTP=0` disables the MTP head.
+Rows within their first 48 tokens get the larger share of decode time, so short answers finish quickly. After that `YUNSHU_DECODE_TAIL_SHARE` (0.5) sets their share.
 
-Every request, text or media, is a row of the same driver. A media prompt carries its own prompt features (`BatchRunner._media_request` on the packed layers, `_generic_request` on the generic layer). A row draws its drafts only when its processors allow it (below).
+Prompts run roughly oldest first, but much shorter ones may go ahead. Background work yields to interactive work: see [Request classes](/docs/developers/request-classes).
 
-## Scheduling
+## Four model layers
 
-Rows join and leave without draining the batch. A prefill atom runs between decode steps; `YUNSHU_DECODE_TAIL_SHARE` then grants running replies a share of decode time after their first 48 tokens. Background rows give way to interactive work. See [Request classes](/docs/developers/request-classes).
+The driver does not know model names. It is given a **layer** that implements the model's forward pass.
 
-## Guarantees
+| Layer | Used for |
+|---|---|
+| Packed Qwen3.5 | Qwen3.5 family, including its MoE versions |
+| Flash-Next | Qwen4 models |
+| Dense | Text models whose structure matches it |
+| Generic | Everything else, one call to the model's own code per row |
 
-By design a row's arithmetic does not depend on which rows share the step, how many drafts the others verify, or whether it drafts at all. The ship decision for a change is not bit identity but the quality gate (`yunshu-verify quality`: per-token KLD, regret and top-1 against an fp32 reference, paired with the base; see [Verification](/docs/developers/verification)). Row-invariant kernels are kept where they cost nothing, and a statement below that two runs are equal names a unit test on tiny models.
+An `arch/` package declares what its family supports: drafting, 8-bit KV, split-invariant prefill, adapters. The choice is made when the model loads (`runner_build.build_batch_runner`).
 
-- **Projections** (every target linear and the LM head) use a vendored lane matmul kernel (`kernels/tensorfold/lane_qmm.py`, MIT; see THIRD_PARTY_NOTICES.md): per-row bits follow the weight shape, not the row count, for 1 to 128 rows; wider calls are cut into 128-row pieces.
-- **Decode and verify attention** (`T <= 8` tokens) uses the ragged token-tile kernel: per-token bits do not depend on `T` or on other rows.
-- **GDN** runs as one launch over the rows' states; a row that keeps part of its window continues from the saved intermediate state (`DecodeBatch.commit`).
-- **Prefill** follows an atom plan that is a function of the prompt alone, so a repeated prompt, or a row restored from a checkpoint on the grid, prefills with the same atoms as a cold run: APC hit equals miss token for token.
-- **Greedy rows**: speculation on equals speculation off, and a row alone equals the same row in any batch or join order. **Sampled rows** draw with `keyed_sampling.KeyedSampler` (seed and generation index), so the token at index `g` is a pure function of the row's logits, seed and `g`.
-- **Generic layer**: every decoding row makes one upstream call per round on its own cache, so a row's output does not depend on the other rows: solo equals concurrent, greedy and seeded.
+The packed layers share slot buffers: one launch per layer handles all decoding rows. The generic layer keeps one cache per row and calls the model once per row.
 
-On the packed layers, drafting uses the checkpoint's MTP head, or the DFlash2 drafter when one is selected, for every draftable row. The head's KV is kept current every step, so any row can start drafting at any step. Draft depth per row comes from `round_driver/allocate.py` (derived code, MIT; see THIRD_PARTY_NOTICES.md): per-depth acceptance is tracked as an EMA, rows receive drafts greedily by marginal expected tokens, and the step keeps the allocation that maximizes expected committed tokens per millisecond using forward cost measured online. There are no row-count thresholds.
+## Drafting
 
-Rows use the model's `APCManager` through `APCCoordinator` when every cache component can snapshot, clone and restore, including supported windowed and pooled caches. Model and processor identity salt the key (`BatchRunner._driver_extra_hash`). Default decode-cache reply reuse and exact prompt checkpoints have different cold-recompute guarantees; see [Prefix cache](/docs/internals/prefix-cache).
+On the packed layers, each row that can draft brings a window of guessed tokens to the step. `allocate.py` decides how many each row gets, from how often its guesses land and what a wider pass costs. See [Speculative decoding](/docs/internals/speculative-decoding).
 
-## Knobs
+## What a row's output depends on
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_KV_PRECISION` | `bf16` | `int8` applies to the packed Qwen3.5 layer's rows; the Flash-Next and generic layers keep bf16 |
-| `YUNSHU_MTP` | `true` | Draft with the checkpoint MTP head; `false` disables that draft |
-| `YUNSHU_DRAFT` | unset | `off` disables drafting; a drafter directory or `mtp` selects the draft (see Routing) |
+The kernels are written so that a row's result does not depend on which rows share the step. A sampled row with a seed draws by token position. Drafting follows measured timing, so do not expect identical tokens between runs. See [Speculative decoding](/docs/internals/speculative-decoding).
 
 ## Limits
 
-- XTC sampling rows never draft. Rows with logits processors outside the driver's windowable set (pure token masks and logit bias, repetition penalty, at most one frequency or presence penalty) decode one token a round. Logprobs rows and rows under invariant tool-call or response-format guides draft; other constraints decode one token a round and never draft.
-- A prompt feature that the packed layer does not carry raises an error at admission (`BatchRunner._media_request`).
-- Open work: a per-row cost of about 25 ms per round (draft, verify, draw) keeps four-row seeded decoding level with the earlier shared batch.
+- All steps run on the one MLX thread, so rows share one GPU and add throughput only as far as a wider pass allows.
+- XTC sampling and processors the driver cannot apply across a window make a row decode one token per step.
+- A media prompt whose features the packed layer cannot carry is refused with an error.
+- A per-request LoRA adapter works only on layers that declare it: the generic and dense layers of text-only checkpoints.
+- When a step fails on the device, the driver recovers the rows it can and ends the ones it cannot.
 
-## How to verify
+## Where to look
 
-- `tests/unit/test_round_driver.py` (greedy invariance on a random small Qwen3.5), `tests/unit/test_round_driver_apc.py` (hit equals miss), `tests/unit/test_round_driver_routing.py` (layer and draft routing), and `tests/unit/test_round_driver_generic.py` (the generic layer).
-- `scripts/research/sweep_round_driver.py` on a real checkpoint (alone, batch, staggered and autoregressive parity). These need the GPU queue; see [Verification](/docs/developers/verification).
-
-Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/ROUND_DRIVER_2026-12-31.md). Use the settings and commands on this page for current behavior.
+| File | Holds |
+|---|---|
+| `driver.py` | Rows, steps, scheduling |
+| `layer.py`, `composed.py` | The layer contract |
+| `batch.py`, `dense.py`, `generic.py` | Decode sets of the layers |
+| `contracts.py` | Types shared with `arch/` |
+| `recovery.py` | Recovery after a failed step |

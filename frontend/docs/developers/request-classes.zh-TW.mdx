@@ -1,54 +1,64 @@
 ---
-title: 請求等級
-description: 背景請求（批次、評測、背景代理、標題生成）如何在同一顆 GPU 與同一份記憶體上讓位給互動請求。
+title: 請求類別
+description: 批次、評測這類可以等的工作，怎麼讓路給有人在等的請求。
 ---
 
-這台 Mac 先服務坐在它前面的人。Yunshu 有兩種請求等級：**互動**（預設）與**背景**。背景請求只在沒有互動請求時執行，互動請求需要記憶體時，背景請求會讓出來。
+一台 Mac 只有一顆 GPU，Yunshu 先給正在等的人。每個請求不是**互動**（預設）就是**背景**。背景工作只在沒有互動請求時執行。
 
-## 哪些請求是背景
+## 把工作標成可以等
 
-| 來源 | 方式 |
-|---|---|
-| API 金鑰 | 在控制台「金鑰」頁把請求等級設為「可以等」，或用 `yunshu keys create NAME --background` 建立，或在[金鑰 API](/docs/guides/auth-and-keys) 設定 `"class": "background"`。 |
-| 單一請求 | 送出 `X-Yunshu-Class: background`。 |
-| 批次與評測 | 一律是背景。 |
-| opencode 的標題請求 | 依擷取到的完整文字辨識。 |
+在請求裡加上標頭：
 
-Claude Code 的子代理（`x-claude-code-request-class: subagent`）屬於互動請求，不會被暫停或中止。只有在同時有多個請求等待時，其他互動請求會先開始，最多讓 10 秒。有送 `X-Yunshu-Class` 時會忽略這個提示。
+```bash
+curl -s http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'X-Yunshu-Class: background' \
+  -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Summarize the log."}]}'
+```
 
-用戶端只能降低自己的等級：背景金鑰送出 `X-Yunshu-Class: interactive` 仍是背景。未知的值會得到 `400`。Realtime 連線一律是互動。
+也可以標在金鑰上：在主控台的金鑰頁面選**可以等**，或執行 `yunshu keys create NAME --background`。
 
-請求的等級會出現在 `x_yunshu.class`、`GET /v1/yunshu/status` 與服務紀錄中。
+下列工作不用指定就是背景：
 
-## 執行中改等級
+- Batch API 與評測的每一行請求；
+- opencode 在回合開始前送出的標題請求。
 
-`PATCH /v1/requests/{id}` 送出 `{"class": "background"}` 或 `{"class": "interactive"}`，可以更改正在等待或執行的請求；`{id}` 是你送出的 `X-Request-Id`。在控制台上：「請求與效能」頁每一列選單裡的「設為可以等」與「改回一般」，以及工作室產生按鈕上方的「可以等」開關（圖像、語音或影片製作途中也能切換）。
+用戶端只能調低自己。背景金鑰送 `X-Yunshu-Class: interactive` 不會升級。無法辨識的值回 `400`。
 
-變更立刻生效。可以等的回覆停在最後一個 token，等沒有互動請求時從那裡接下去，文字完全相同，中途讓出過記憶體也一樣；如果沒有空間複製它的狀態，它會先繼續執行，等有空間再停。圖像、語音與影片會停在兩個步驟之間。沒有「插到最前面」：讓另一個請求等就好。
+## 更改進行中的請求
 
-金鑰可以更改自己的請求。因為金鑰等級、標頭或管理員而成為背景的請求，只有管理員能改回互動。同一個請求每秒最多切換一次。
+```bash
+curl -s -X PATCH http://localhost:8000/v1/requests/REQUEST_ID \
+  -H 'Content-Type: application/json' \
+  -d '{"class":"background"}'
+```
 
-## 在 GPU 上
+`REQUEST_ID` 是該請求的 `X-Request-Id`。主控台的「請求與效能」頁面上，每一列有**設為可以等**與**改回一般**，「生成」頁面則有**可以等**開關。
 
-- 背景文字請求在模型的佇列中等待。串流用戶端會收到帶有 `"queue_reason": "background"` 的進度註解。
-- 背景請求在自己的驅動程式上執行，只有當行程中沒有任何模型在服務互動請求時才前進。新來的互動請求只需等 GPU 上正在執行的那一步，不必等背景回覆完成。
-- 新的背景回合要在最後一個互動請求結束 `YUNSHU_BACKGROUND_LINGER_S`(1.5 秒)之後才開始，讓代理工具迴圈的下一次呼叫或緊接著的追問不會撞上它。已經開始的回合不受此限制。
-- 背景的圖像、影片、語音與嵌入請求，會等到沒有互動請求時才開始；中途有互動請求進來，就在兩個步驟之間暫停。如果有互動請求正在等它（同一個模型一次只做一張圖，或記憶體不足），它會繼續做完。
-- 如果互動請求接連不斷，背景工作不會前進，也沒有為它保留份額。
+金鑰可以更改自己的請求。由金鑰、標頭或管理員設成背景的請求，只有管理員能改回互動。
+
+## 「等」代表什麼
+
+- 背景文字請求在佇列裡等待。串流會收到帶 `"queue_reason": "background"` 的進度註解。
+- 正在寫的背景回覆會停在原地，之後從那裡接著寫。
+- 沒有互動請求滿 `YUNSHU_BACKGROUND_LINGER_S`（1.5）秒後，新的背景回合才開始，讓代理的下一次呼叫碰到空閒的 GPU。
+- 等了 3 分鐘的回合不再等那段安靜時間，遇到下一個空檔就開始，不論空檔多短。
+- 互動請求源源不絕時，背景工作不會有進展。
+
+背景的圖片、語音和影片只在沒有互動工作時開始，並在步驟之間暫停。
 
 ## 記憶體
 
-暫停的背景請求仍佔著記憶體。互動請求因記憶體而等待時，最新的背景請求會先讓出記憶體，一次一個，直到放得下：
+暫停中的請求仍佔著記憶體。互動請求需要時，背景請求從最新的開始交出記憶體：還沒送出任何內容的回到佇列；正在回覆的先暫停，之後從最後一個 token 接著寫。
 
-- 還沒送出任何內容的請求回到佇列，之後從最後儲存的檢查點重新開始；
-- 進行中的回覆（不論是否串流）會暫停並讓出記憶體；有空間時，它重新讀一次提示與自己已產生的 token，從最後一個接下去，文字相同。用戶端只會感覺到停頓。
+記憶體吃緊時，背景工作寫的前綴快取會比你的對話先移除。
 
-只有兩種情況會以可重試的錯誤（`503`）結束：它的模型必須讓位給另一個模型，或是內容無法重讀（omni 模型的語音輸出）。
+`YUNSHU_QUEUE_LIMIT` 對兩個類別分開計算。
 
-背景請求和其他請求一樣使用前綴快取，但它儲存的內容不會被當成進行中的對話保護，記憶體不足時會比你的對話先被清除。
+## Claude Code 的子代理
 
-`YUNSHU_QUEUE_LIMIT` 對兩種等級各自計算，背景工作不會佔用互動請求的名額。
+標示 `x-claude-code-request-class: subagent` 的請求仍屬互動，不會被暫停。只有多個請求同時等待時，其他請求先開始，最多 10 秒。有 `X-Yunshu-Class` 標頭時忽略這個提示。
 
-## 程式碼位置
+## 程式在哪裡
 
-規則（`POLICY`）與全行程狀態（`PRESENCE`）在 `serving/work_scheduler.py`，等級判定在 `yunshu_gateway/request_class.py`，執行在 `batch_runner.py`。測試：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`、`test_can_wait.py`、`test_row_hand_over.py`。
+`serving/work_scheduler.py` 是規則，`yunshu_gateway/request_class.py` 判定類別，`batch_runner.py` 套用。背景 row 在自己的 round driver 上執行，`RoundDriver.hand_over` 把 row 搬進或搬出。

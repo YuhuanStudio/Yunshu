@@ -1,24 +1,54 @@
 ---
-title: 只用引擎
-description: 不用工作台，只執行雲樞的推論引擎，給支援 OpenAI、Anthropic、Gemini 或 Ollama 的程式使用。
+title: 把 Yunshu 當伺服器用
+description: 不開網頁介面執行 Yunshu，讓你自己的程式使用 Mac 上的模型。
 ---
 
+你可以只把 Yunshu 當模型伺服器。你的程式把請求送到你的 Mac，格式和送到雲端服務時一樣。
+
 ```bash
-uv tool install --python 3.13 "yunshu[vision]"
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve --no-console
+```
+
+另開一個終端機視窗確認。回應會列出可以指定的模型。
+
+```bash
 curl http://127.0.0.1:8000/v1/models
 ```
 
-引擎監聽 `127.0.0.1:8000`。把你的程式指向它即可，見[用戶端](/docs/guides/clients)和[代理](/docs/guides/agents)。`yunshu serve -m <model>` 只提供一個模型並立即載入，`yunshu service install` 讓它在登入時啟動。
+還沒裝 `yunshu` 的話，見[安裝](/docs/getting-started/install)。
 
-## 它做什麼
+## 讓你的程式連過來
 
-- 長對話和代理迴圈從記憶體與硬碟上的快取接著做。
-- 多個請求同時進行；批次和標成「可以等」的工作會讓路給你正在等的請求。
-- 在支援的 Qwen 模型上，先猜幾個詞再一步驗證。
-- 放不進記憶體的模型或提示詞會附原因拒絕。
+剛裝好時不需要 API 金鑰。程式一定要填的話，隨便填一個字串就行。
 
-## 接下來
+| 你的程式使用 | 要給它的位址 |
+|---|---|
+| OpenAI | `http://127.0.0.1:8000/v1` |
+| Anthropic | `http://127.0.0.1:8000` |
+| Gemini | `http://127.0.0.1:8000` |
+| Ollama | `http://127.0.0.1:8000` |
+| LM Studio | `http://127.0.0.1:8000` |
 
-[模型](/docs/getting-started/models)、[模型支援](/docs/guides/model-support)、[設定](/docs/guides/configuration)、[疑難排解](/docs/guides/troubleshooting)、[效能實測](/docs/guides/benchmarks)。
+常見 App 的設定方式見[用戶端指南](/docs/guides/clients)。程式開發工具可以用 `yunshu launch` 幫你設定好，見[代理](/docs/guides/agents)。
+
+## 你會拿到什麼
+
+- 聊天、工具呼叫、JSON 輸出、圖片、語音和 embeddings，看模型和已安裝的套件而定。
+- 長對話會接著讀過的內容繼續，後面的回答開始得比較快。
+- 多個請求可以同時執行。
+- 記憶體放不下的模型或提示詞會被拒絕，並附上原因。
+
+每個路由和欄位見 [API 總覽](/docs/api/overview)。
+
+## 讓它一直開著
+
+`yunshu service install --no-console` 會在你登入時啟動伺服器。見[在背景執行](/docs/getting-started/service)。
+
+要讓區域網路裡的其他電腦使用，先建立金鑰，再加上 `--host 0.0.0.0`。見[金鑰與存取](/docs/guides/auth-and-keys)。
+
+## 下一步
+
+- [模型](/docs/getting-started/models)
+- [設定](/docs/guides/configuration)
+- [疑難排解](/docs/guides/troubleshooting)

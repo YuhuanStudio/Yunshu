@@ -1,29 +1,28 @@
 ---
 title: Roadmap and proposals
-description: Where Yunshu is going, and how to propose a substantial change.
+description: "Where Yunshu is going and how to propose a large change."
 ---
 
-Yunshu is an AI workbench that runs on your own Mac, on top of an inference engine of its own. 0.2.0 is the first version of the workbench. This page records direction, not dates or promises; what has shipped is in the changelog.
+Yunshu is an AI workbench that runs on your own Mac, on top of an inference engine of its own. This page gives the direction. It is not a promise and has no dates. What has shipped is in the [changelog](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md).
 
 ## Where it is going
 
 - Your data kept by Yunshu itself instead of the browser.
-- People of one household, each with their own space.
+- A space of their own for each person of a household.
 - Models in the cloud beside the ones on your Mac.
 - A desktop app.
 
-## The engine
-
-The engine stays the fast, local part: decode speed, time to first token cold and cached, prefix reuse, several requests at once, and complete client behavior, without lowering the quality of answers. Measured results, also where Yunshu is behind, are in [Benchmarks](/docs/guides/benchmarks).
+Running one model across several Macs is not current work.
 
 ## Lightweight RFC process
 
-Routine fixes go through the normal review (see [Contributing](/docs/developers/contributing)). For a substantial change to public APIs, settings, cache formats, supported hardware or the architecture, write a proposal first:
+Small fixes go straight to a [pull request](/docs/developers/contributing). Write a proposal first when you want to change a public API, a setting, a cache format, the supported hardware or the architecture.
 
-- the problem and the behavior you propose;
-- scope, alternatives and why this one;
-- compatibility, migration, privacy and failure behavior;
-- how it is checked, what measurement decides, and how to roll back;
-- owner and status (proposed, accepted, implemented or superseded).
+Open a feature request on GitHub and cover:
 
-Accepted is not shipped: close a proposal with links to the implementation and its validation. Vulnerabilities are reported as `SECURITY.md` says, not as a public proposal.
+- the problem and the behaviour you propose;
+- what else you considered;
+- what existing users have to change, and what happens when it fails;
+- how it will be checked and how it can be undone.
+
+Accepted does not mean shipped. Security problems are reported privately, as `SECURITY.md` describes.

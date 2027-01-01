@@ -1,84 +1,95 @@
 ---
 title: Prefix cache
-description: How the automatic prefix cache (APC) stores exact checkpoints, keys them by tokens and media, spills to SSD, and why a hit returns the same tokens as a cold prefill.
+description: How Yunshu keeps what a model has already read, in memory and on disk, so a growing conversation is not read again from the start.
 ---
 
-This page explains the internals of the prefix cache on the batch runner. For the client-facing side (usage fields, `cache_control`, headers) see [Prompt caching](/docs/guides/prompt-caching); that content is not repeated here.
+A conversation is sent again in full on every turn. The prefix cache keeps what the model has already read, so only the new part is read. It is on by default and your client needs no change. For request fields and usage numbers, see [Prompt caching](/docs/guides/prompt-caching).
 
-## What it does
+## What is stored
 
-When a new prompt starts with the same tokens as an earlier one, the engine restores the stored state for that prefix and prefills only the rest. The state is an **exact checkpoint**: the attention KV plus, for hybrid models such as the Qwen3.5 family (attention mixed with GatedDeltaNet layers), the recurrent state, both at one token position. A checkpoint is reusable only by a prompt that begins with exactly those tokens.
+The cache holds **checkpoints**. A checkpoint is a copy of the model's state after reading the first *n* tokens of a prompt: the KV cache, and for hybrid models also a running summary state. A later prompt can use it only if it starts with exactly those *n* tokens.
 
-- **Keys.** Text is keyed by token ids. Image input is keyed by a hash of the pixel values (`BatchRunner._image_hash`, from the source image digest), audio by its features, so the same picture reuses the cache and a different one does not.
-- **Cut points.** Prompt pieces and checkpoints are cut at absolute 64-token boundaries on the qualified split-invariant path, so a cold run and a cached run process the same pieces. See [Prefill and rehearsal](/docs/internals/prefill-and-rehearsal).
-- **Policy** (`python/yunshu_engine/apc_manager.py`, `YunshuAPCManager`): a byte budget limits RAM; a request's checkpoints supersede earlier checkpoints that are prefixes of it, so a long session holds one copy; the end of the system turn (system prompt plus tool list) is kept as its own head checkpoint per distinct head, so a new session in the same project reuses it.
-- **Tiers.** HOT is full-precision RAM. WARM is an optional compact RAM form (`apc_warm.py`). SSD is the persistent tier (`apc_storage.py`); further directories can be added as lower storage tiers.
+The engine chooses where to take checkpoints. Typical places are:
+
+- the end of the prompt;
+- the end of the system prompt and tool list, so a new conversation in the same project starts from there;
+- the start of the latest turn;
+- the place where two recent prompts began to differ.
+
+A newer checkpoint of a conversation replaces the older ones that are its beginning. A client can also mark the places itself with `cache_control`.
+
+## What makes two prompts match
+
+The key is the token IDs, not the text. Anything that changes an early token, such as a timestamp in the system prompt, makes everything after it new.
+
+The key also separates:
+
+- different models and different processor files;
+- different LoRA adapters;
+- different `cache_salt` values.
+
+An image counts by its content. Two prompts share a prefix up to the first image that differs.
+
+## Where checkpoints live
 
 ```mermaid
 flowchart LR
-  P["New prompt"] --> L["Lookup longest checkpoint prefix"]
-  L -->|"HOT"| H["Clone from RAM"]
-  L -->|"WARM"| W["Decode into HOT"]
-  L -->|"SSD"| S["Read from disk"]
-  L -->|"none"| X["Full prefill"]
-  H --> R["Prefill the rest"]
+  P["New prompt"] --> L["Find the longest stored prefix"]
+  L --> H["RAM"]
+  L --> W["Compressed RAM (optional)"]
+  L --> S["SSD"]
+  H --> R["Read only the rest"]
   W --> R
   S --> R
-  X --> R
   R --> N["Store new checkpoints"]
-  N --> E["RAM evicts to WARM or SSD"]
 ```
 
-The lookup picks the cheapest candidate over all tiers, then prefills only the part that no checkpoint covers.
+- **RAM** holds checkpoints ready to use.
+- **Compressed RAM** is off by default. `YUNSHU_APC_WARM=lossless` keeps evicted checkpoints compressed without loss.
+- **SSD** is on by default, in `~/.yunshu/cache/apc`. Checkpoints are written as they are stored, so they survive a restart.
 
-## Why (design decision)
+A lower tier is used only when loading it is cheaper than reading the tokens again. Further directories, for example on an external disk, can be added with `YUNSHU_APC_DISK_TIERS`. A file that fails its checks is removed and the tokens are read again.
 
-- **Exact prompt checkpoints.** Restoring an exact prompt checkpoint preserves its arrays. The default reply reuse mode, `YUNSHU_NEXT_TURN_PREFILL=decode`, also stores decode-time KV; its follow-ups can differ numerically from a cold recompute. Use the modes in [Prefill and reply reuse](/docs/internals/prefill-and-rehearsal) when that distinction matters.
-- **Memory budget.** The automatic RAM tier is half of the room left after weights and the OS/activation reserve, capped at a quarter of the machine and 1 GiB with usable SSD storage. Without usable SSD it can grow to 32 GiB. Less than 1 GiB disables it. Explicit `YUNSHU_APC_MEMORY_GB` sets the shared budget across loaded models.
-- **SSD.** Enabled by default. Checkpoints are namespaced by the model's files and arithmetic settings; corrupt entries are dropped. The lookup chooses by restore cost plus prefill of the remainder.
+Changed model files get a new set of entries on disk, so a replaced checkpoint never reuses old state.
 
-## Guarantees
+## How much memory it takes
 
-- **Exact prompt checkpoints on split-invariant prefill.** A hit restores the stored checkpoint exactly, and on the split-invariant path the pieces a cold prefill uses are the same, so tokens match. The tests `tests/unit/test_apc_identity_probe.py` and `tests/unit/test_apc_canonical_prefill.py` cover this, and the output-identity check of the cache work compared greedy text across HOT, WARM-lossless, SSD and cold requests.
-- **WARM lossless and SSD are bit-exact.** The SSD tier always stores exact states, including when WARM is lossy. A corrupt or failed-checksum entry is dropped and the lookup falls through to the next tier or to recompute.
-- **Lossy is opt-in.** `YUNSHU_APC_WARM=int8` or `int4` quantizes K/V in the WARM tier and is never a default.
-- **Disk safety.** One budget covers a whole cache root; stale namespaces go first; a free-space reserve is kept; a write error drops that checkpoint without affecting the request in flight.
+By default the RAM budget is half of what remains after the model weights and a reserve for the system. With a usable SSD tier it is at most 1 GiB. Without one it can reach 32 GiB. Below 1 GiB the cache is off. `YUNSHU_APC_MEMORY_GB` sets the budget yourself, shared by all loaded models.
 
-## Knobs
+The SSD tier takes a quarter of its volume, at most 64 GiB.
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_APC_MEMORY_GB` | derived (see above) | RAM budget in GiB; `0` disables the cache |
-| `YUNSHU_APC_DISK` | on | SSD tier; `0` keeps the cache in RAM only |
-| `YUNSHU_APC_DISK_GB` | a quarter of the volume, at most 64 GiB | Cap for the whole cache directory |
-| `YUNSHU_APC_WARM` | `off` | `lossless`, `int8` or `int4` compact RAM tier |
-| `YUNSHU_APC_WARM_SHARE` | `0.4` | Share of the APC RAM budget the WARM tier takes |
-| `YUNSHU_APC_DISK_TIERS` | unset | Lower storage tiers, `PATH[@GiB],...` |
+Under pressure the newest checkpoint of a conversation that was active in the last 30 minutes (`YUNSHU_APC_CONVERSATION_IDLE_S`) is the last to go. A checkpoint that cannot be brought back into memory for lack of room is refused, and the prompt is read again.
+
+## The reply is cached too
+
+By default the KV cache that produced a reply is stored when the reply ends. The next turn then reads only your new message. This state comes from decoding, so it can differ numerically from reading the reply again. See [Prefill and reply reuse](/docs/internals/prefill-and-rehearsal).
+
+## See whether it worked
+
+Every reply says how much came from the cache:
+
+```bash
+curl -s -D - http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+Look at `usage` and `x_yunshu.cache` in the body, and the `X-Yunshu-Cached-Tokens` and `X-Yunshu-Cache-Tier` headers. The tier is `ram`, `warm`, `ssd` or `none`.
+
+The console's Cache page and `GET /v1/yunshu/cache` list the entries. `yunshu cache status` shows what is on disk, and `yunshu cache gc --apply` removes leftovers.
+
+## Turn it off for one request
+
+Send `X-Yunshu-Cache-Store: off` for a one-off request such as a title. It can still use stored checkpoints but stores none.
 
 ## Limits
 
-- Cache support is decided by snapshot and restore capabilities, not by family name. Windowed, pooled and composite caches qualify when every component restores exactly; Gemma 4 and DeepSeek-V4 have such plans. A cache class that cannot clone runs without APC, with the reason reported at load.
-- A hit requires an exact token and media prefix. Changes early in a prompt invalidate the later prefix.
-- Apple Paravirtual Metal runs the generic layer without APC.
+- A model gets the cache only if every part of its cache can be copied and restored exactly. The load log says why when it cannot.
+- On Apple's virtualized Metal (a macOS virtual machine) the cache is off.
+- `int8` or `int4` in the compressed tier, and any `YUNSHU_KV_PRECISION` other than `bf16`, can change the output. They are off by default.
+- The cache of a reply decoded with quantized KV is not stored.
 
-## How to verify
-
-```bash
-uv run pytest tests/unit/test_apc_manager.py tests/unit/test_apc_warm.py tests/unit/test_apc_storage.py -q
-yunshu cache status
-```
-
-`yunshu cache status` shows what is on disk, and `GET /v1/yunshu/cache` (paged with `limit`, default 500, max 5000, and `offset`) and the console Cache page show entries, tiers and hits. Each response says which tier served it in `x_yunshu.cache.tier`. The cache-exact rule is one of the checks described in [Verification](/docs/developers/verification).
-
-## Precision and request controls
-
-`YUNSHU_KV_PRECISION=bf16` is the default. `int8` saves decode KV memory on supported packed, dense and generic layers; the generic layer dequantizes for upstream attention. Flash-Next refuses quantized KV. Text-only `auto`, `q2`, `q3` and `q4` are quality options; `qwen2` refuses 2–4-bit KV because of measured quality loss. Quantized reply caches are not stored.
-
-`X-Yunshu-Cache-Store: off` skips stores while leaving lookups enabled. `cache_salt` separates cache entries for Chat Completions, Completions, Responses and Messages. It must be resent with `previous_response_id`.
-
-Non-streaming replies expose `X-Yunshu-Cache-Tier`, `X-Yunshu-Cache-Reload-Ms` and `x_yunshu.cache`: `ram`, `warm`, `ssd` or `none`, with cached tokens and reload time. Extra storage tiers report their device too. `yunshu cache status` inspects disk; `yunshu cache gc` reports cleanup candidates and `--apply` removes them.
-
-The RAM budget is shared by all loaded models. Background checkpoints give way first, then conversations idle longer than `YUNSHU_APC_CONVERSATION_IDLE_S`. A stored checkpoint must leave room for the next turn's KV and prefill workspace; `YUNSHU_APC_RESERVE_GB` overrides that reserve.
+## By model type
 
 {/* BEGIN model-table:kv */}
 | feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
@@ -90,6 +101,7 @@ The RAM budget is shared by all loaded models. Background checkpoints give way f
 | ragged KV decode attention (`ragged_kv`) | engaged | na | na |
 | per-request cache-store opt-out (`cache_store_opt_out`) | engaged | engaged | engaged |
 {/* END model-table:kv */}
+## Settings
 
 {/* BEGIN model-table:settings-kv */}
 | setting | default | choices | stability |
@@ -99,3 +111,5 @@ The RAM budget is shared by all loaded models. Background checkpoints give way f
 | `YUNSHU_APC_WARM` | `off` | `off`, `lossless`, `int8`, `int4` | stable |
 | `YUNSHU_APC_MEMORY_GB` | unset |  | stable |
 {/* END model-table:settings-kv */}
+
+The code is in `python/yunshu_engine/apc_manager.py`, `apc_storage.py`, `apc_warm.py` and `apc/`.

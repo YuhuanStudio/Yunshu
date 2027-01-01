@@ -1,31 +1,76 @@
 ---
-title: 除錯與可觀測性
-description: 一個開關同時開啟除錯路由、主機遙測、服務日誌、稽核日誌、token id 與生成擷取；主控台隨即顯示所有面板，並把引擎的請求狀態與頁面顯示並排比對。
+title: 查出請求為什麼變成這樣
+description: 追一個請求、看日誌，需要時打開觀察模式看引擎自己的回報。
 ---
 
-`yunshu serve --observe`（或 `YUNSHU_OBSERVE=1`）會把你沒有明確設定的觀測功能全部開啟。凡是要監督的引擎都建議使用：問題直接在引擎自己的數字上看見，而不是從頁面猜。
+回覆很慢、被截斷或內容不對時，先看那個請求本身，再看日誌。要看引擎內部，就打開觀察模式。
 
-## 會開啟什麼
+## 追一個請求
 
-| 設定 | observe 下的值 | 代價 |
-| --- | --- | --- |
-| `YUNSHU_DEBUG_ROUTES` | 開：`/debug/*` 路由（engine、system、requests、kv-cache、spec-decode、memory） | 只讀；不在解碼路徑上 |
-| `YUNSHU_TELEMETRY` | `on`（取樣器唯一的模式，1 Hz） | 小而穩定的後續 TTFT 代價：27B、1K 文章約 +1.8%（約 11 ms），解碼速度在雜訊內相同；見[主機遙測](/docs/guides/telemetry) |
-| `YUNSHU_SERVE_LOG` | 開，寫在 `~/.yunshu/logs` | 每個完成的請求一行純數字 JSON，有大小上限並輪替 |
-| `YUNSHU_AUDIT_LOG_FILE` | `~/.yunshu/logs/audit.log` | 每個稽核操作一行 |
-| `YUNSHU_REPLAY_TOKEN_IDS` | 開：要求的 logprobs 附上精確的 `token_id` | 每個 logprob token 數個位元組 |
-| `YUNSHU_DEBUG_STREAM_CAPTURE` | `~/.yunshu/logs/stream_capture.jsonl` | 每次生成一行 JSON（token id 與文字片段）；沒有上限，用完請清除 |
+用 `X-Request-Id` 幫請求取名字。同一個名字會出現在回應、日誌和錯誤訊息裡。
 
-你自己設定的值永遠優先，不論來源（旗標、環境變數、設定檔）；`yunshu config` 會把其餘項目的來源顯示為 `observe`。速度基準測試請關閉 observe：遙測有可量測的代價，開啟時量到的速度與關閉時不可比較。
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" -H "X-Request-Id: check-1" \
+  -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hello"}]}'
+```
 
-## 誰能讀 `/debug/*`
+- 執行中：`GET /v1/requests/check-1` 告訴你它在排隊、讀提示詞，還是在寫回覆。
+- 結束後：`GET /v1/yunshu/requests/recent` 列出已完成的請求和每一步的時間。
+- 回應裡的 `x_yunshu` 欄位有首 token 時間、從快取重用的 token 數和速度。
 
-規則不變：需要權杖（`YUNSHU_AUTH_TOKEN`）或 `YUNSHU_AUTH_DISABLED`。在 observe 下，**沒有**權杖的引擎也會回應來自本機（loopback）的 `/debug/*`，但僅限本機；來自網路的請求，或帶有 `X-Forwarded-For` 等代理標頭的請求會被拒絕。設定了權杖時一律需要權杖。不要在沒有權杖的情況下把 `/debug` 暴露在 `0.0.0.0`。
+主控台的「請求」頁顯示同樣的資訊，每個請求都有時間軸。
 
-## 在主控台
+## 看日誌
 
-當連線的引擎回報 observe 模式（`/v1/yunshu/status` 的 `observe: true`）：
+| 你怎麼啟動 Yunshu | 日誌在哪裡 |
+|---|---|
+| `yunshu serve` | 終端機 |
+| 登入服務 | `yunshu service logs -f`，或 `~/Library/Logs/Yunshu/yunshu.log` |
+| 主控台 | 「引擎」底下的「日誌」頁 |
 
-- 診斷頁顯示所有群組（主機、請求、KV 與前綴快取、解碼、記憶體），並說明 observe 已開啟；若 `/debug` 讀不到，會直接說明而不是留白。
-- 請求頁自動展開**除錯資料**區塊。每個進行中的請求都上下並列：本頁顯示的值，以及引擎 `/debug/requests` 回報的值——階段、預填進度（token）、已生成 token、進入引擎與首個 token 的時間。不一致的值標紅；`/debug` 不認得的請求以灰色顯示。開關可收合該區塊，選擇會記在這個瀏覽器。
-- 推測解碼面板與主機面板也從同一組路由讀取計數器。
+想看更細，用 `yunshu serve --log-level debug` 啟動，或把 `YUNSHU_LOG_LEVEL` 設成 `DEBUG`。
+
+## 打開觀察模式
+
+```bash
+yunshu serve --observe
+```
+
+觀察模式會打開下面這些設定。你自己設過的值保持不變，`yunshu config` 會把其他的標示為來自 `observe`。
+
+| 設定 | 你會得到 |
+|---|---|
+| `YUNSHU_DEBUG_ROUTES` | `/debug/*` 頁面 |
+| `YUNSHU_TELEMETRY` | 功耗與溫度[讀數](/docs/guides/telemetry) |
+| `YUNSHU_SERVE_LOG` | 每個完成的請求一行數字，在 `~/.yunshu/logs/serve_log.jsonl` |
+| `YUNSHU_AUDIT_LOG_FILE` | 管理操作清單，在 `~/.yunshu/logs/audit.log` |
+| `YUNSHU_REPLAY_TOKEN_IDS` | 要求 `logprobs` 時，每一項多一個 `token_id` |
+
+觀察模式不記錄提示詞，也不記錄回覆。量速度時請關掉，因為讀數可能讓第一個 token 稍微慢一點。
+
+## 看除錯頁面
+
+除錯頁面在同一個伺服器位址，例如 `/debug/engine`。
+
+最常用的是 `/debug/requests`、`/debug/system`、`/debug/kv-cache`、`/debug/spec-decode`、`/debug/memory-guard` 和 `/debug/all`。
+
+設了權杖或金鑰時，請帶權杖或有管理權限的金鑰。沒有設權杖時，觀察模式只回應這台 Mac。從網路來的請求和經過代理伺服器的請求都會被拒絕。
+
+觀察模式下，主控台的「診斷」頁會註明。「請求」頁會多一區「除錯資料」。它把頁面顯示的值和 `/debug/requests` 回報的值並排，不一致的用紅色標出。
+
+## 記下回覆的文字
+
+如果收到的回覆和模型寫出的內容對不起來，把 `YUNSHU_DEBUG_STREAM_CAPTURE` 設成一個檔案路徑。引擎會每個回覆附加一行，包含 token id 和文字片段。
+
+<Callout type="warn" title="這個檔案有完整回覆">
+讀到檔案的人就讀到你的對話。檔案只有你的使用者帳號能開。用完請關掉設定並刪掉檔案。
+</Callout>
+
+檔案到 64 MiB 時會改名，結尾加 `.1`，並蓋掉舊的那一份。
+
+## 接著看
+
+- [疑難排解](/docs/guides/troubleshooting)
+- [看伺服器狀態](/docs/guides/telemetry)
+- [Extensions](/docs/api/extensions)

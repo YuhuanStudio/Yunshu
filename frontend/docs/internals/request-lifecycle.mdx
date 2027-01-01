@@ -1,71 +1,80 @@
 ---
 title: Request lifecycle
-description: The path of one request through the gateway middleware, the router, ModelManager dispatch, the batch runner, the MLX thread and back out as a stream.
+description: The steps one request goes through, from the HTTP connection to the last byte of the reply, and which module owns each step.
 ---
 
-This page follows one request from the socket to the last byte of the response, and names the module that owns each step.
-
-## What it does
-
-1. **Middleware.** `create_app()` in `python/yunshu_gateway/main.py` stacks the layers. Because `add_middleware` prepends, the last one added is outermost. From the outside in: `DisconnectWatchMiddleware`, `MetricsMiddleware`, `LiveCORSMiddleware`, `ModelLeaseMiddleware`, `ResidentActivityMiddleware`, `YunshuExtensionsMiddleware` (request id, queue headers, per-response `x_yunshu` stats), `AuthMiddleware`, `RateLimitMiddleware` (only when `YUNSHU_RATE_LIMIT_RPM` is above 0) and `RequestLoggingMiddleware`. Metrics sits outside auth on purpose, so a 401, 429 or 413 is counted. The disconnect watcher is outermost because Starlette's `BaseHTTPMiddleware` hides a client hang-up; it records it in `scope["yunshu.client_gone"]`.
-2. **Router.** A router under `python/yunshu_gateway/routers/` (`chat.py`, `anthropic.py`, the Responses router and others) validates the body, normalizes it into one internal request and resolves the model.
-3. **Engine dispatch.** `ModelManager` (`python/yunshu_engine/model_manager.py`) loads models lazily, evicts by least recent use under memory pressure, and hands out a lease. `ModelLeaseMiddleware` holds a lease on every model the request acquires until the response ends, so an unload, TTL expiry or eviction cannot pull the model mid-response.
-4. **batch runner.** For an `mlx-vlm` model, `Engine.generate_stream` prepares the prompt (chat template, media encoding, constraint compilation) on the MLX thread and submits a job to `BatchRunner`. The round driver makes the prompt a row: it prefills the row on its own caches in atoms, looks up the prefix cache when the row is added, and decodes all active rows together in packed steps; Qwen3.5 and Flash-Next rows draft. Text-only checkpoints go the same way.
-5. **MLX thread.** All GPU work runs on a single-worker executor (`python/yunshu_engine/mlx_executor.py`) that owns the Metal generation stream.
-6. **Detokenize, stop, deliver.** The runner yields token ids. `Engine` runs the per-request detokenizer, stop-string and reasoning-state tracking, and pushes `RequestOutput` items through a bounded queue to the async consumer. The router turns them into the dialect's JSON or SSE events, including usage and the additive `x_yunshu` fields.
+This page follows one chat request through the server. Use it to find the code that owns a behavior you want to change.
 
 ```mermaid
-sequenceDiagram
-  participant C as Client
-  participant MW as Middleware
-  participant R as Router
-  participant MM as ModelManager
-  participant E as Engine
-  participant B as BatchRunner
-  participant G as MLX thread
-  C->>MW: HTTP request
-  MW->>R: auth, rate limit, lease
-  R->>MM: get engine for model
-  MM-->>R: engine
-  R->>E: generate_stream
-  E->>G: template, media, constraint
-  E->>B: submit job
-  B->>G: prefill, then decode steps
-  G-->>B: token ids
-  B-->>E: tokens
-  E-->>R: text, stop, usage
-  R-->>C: SSE events or JSON
+flowchart LR
+  A["Middleware"] --> B["Router and parser"]
+  B --> C["ModelManager"]
+  C --> D["Engine"]
+  D --> E["BatchRunner and round driver"]
+  E --> D
+  D --> F["Encoder"]
+  F --> G["JSON or SSE"]
 ```
 
-The diagram shows the ordering of the hand-offs for a streamed request; a non-streaming request collects the same outputs and returns one body.
+## The checks before a router runs
 
-## Why (design decision)
+The layers are stacked in `create_app()` in `python/yunshu_gateway/main.py`. From the outside in, a request meets them in this order:
 
-- **One GPU thread.** mlx-lm's generation stream is module-level state bound to the thread that created it, so every engine submits work to one executor. This is what makes serving several models in one process safe.
-- **Runner emits ids, engine emits text.** Keeping detokenizing and stop logic in `Engine` means the text path and the VLM path report results the same way.
-- **Bounded delivery.** The engine delivers through a queue with a blocking put that watches the cancel event, so a slow client cannot make the GPU thread buffer without limit.
+1. The Host check, which refuses requests aimed at this server by a web page under another name.
+2. The disconnect watcher, which notices when the client hangs up.
+3. Metrics, outside authentication so that refused requests are counted too.
+4. CORS, and a lease on every model the request will use.
+5. The request ID and the `x_yunshu` statistics.
+6. Authentication, then the request class (normal, or [can wait](/docs/developers/request-classes)).
+7. The rate limit, when `YUNSHU_RATE_LIMIT_RPM` is above 0.
+8. Request logging and the body size limit (`YUNSHU_MAX_REQUEST_SIZE`, 32 MiB).
 
-## Guarantees
+## The router turns a dialect into one request
 
-- A client that disconnects cancels its generation instead of decoding to `max_tokens`; the disconnect watcher sets an event, and the router's disconnect guard (`run_with_disconnect_guard`, `client_disconnected`) cancels the generation when it is set.
-- A model cannot be unloaded while a request holds its lease.
-- A stream that fails inside the engine ends with an error event and `finish_reason: "error"` rather than silently truncating.
-- Per-request sampler, detokenizer and stop state are never shared between requests; detokenizers are not pooled.
+Each API dialect has a router in `python/yunshu_gateway/routers/`. Its parser validates the body and turns it into the same internal shape as every other dialect. Invalid constraints are refused here with a `400`.
 
-## Knobs
+`ModelManager` (`python/yunshu_engine/model_manager.py`) then returns the model's engine, loading it if needed. While the request holds its lease, the model cannot be unloaded.
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_RATE_LIMIT_RPM` | `0` | Requests per minute limit; the middleware is only installed above 0 |
-| `YUNSHU_AUTH_TOKEN` | unset | Admin token; auth is enforced once it is set or a named API key exists |
+## The engine prepares the prompt
 
-## Limits
+`Engine.generate_stream` (`engine_generate.py`) does the work that needs the request as a whole:
 
-- A `lora_adapter` request works on text-only checkpoints served by the generic or dense layer; other models refuse it. HTTP requests carry no custom logits processors.
-- Prefill admits one request at a time, interleaved with decode of the other rows.
+- reads attached images, audio and video;
+- applies the chat template and the thinking settings;
+- compiles the constraint, if there is one;
+- hands a job to the `BatchRunner` (`batch_runner.py`).
 
-## How to verify
+## The GPU does the work
 
-`tests/unit/test_client_disconnect_watch.py` and `tests/unit/test_disconnect_guard.py` cover cancellation on disconnect. Run `uv run pytest tests/unit/test_client_disconnect_watch.py -q`. For the live path, a response's `X-Request-Id` header and `x_yunshu` object show the id, queue state and cache tier of a real request. See also [Architecture](/docs/developers/architecture).
+The runner gives the job to the round driver as a row. The driver reads the prompt, reusing the [prefix cache](/docs/internals/prefix-cache), then decodes it together with the other rows. See [Round driver](/docs/developers/round-driver).
 
-The API-layer feature matrix that keeps every route in step with the others is described in [API parity matrix](/docs/developers/api-parity).
+All of this runs on one thread (`mlx_executor.py`). Nothing else touches MLX arrays.
+
+## The tokens become a reply
+
+The runner only produces token IDs. `Engine` turns them into text, holds back a tail that could begin a stop string, and separates reasoning from the answer. Each request has its own detokenizer, sampler and stop state.
+
+The outputs go through a queue of limited size, so a slow client slows its own generation instead of filling memory. The gateway reads them (`wire/pipeline.py`), extracts tool calls, and an encoder writes the dialect's JSON or server-sent events.
+
+## When the client goes away
+
+The generation is not cancelled at once. It keeps running for `YUNSHU_ORPHAN_GRACE_SECONDS` (120) seconds, and an identical request that arrives in that time takes it over. This covers agents that time out and send the same request again.
+
+- At most `YUNSHU_ORPHAN_MAX` (2) such generations are kept.
+- A request sent with `X-Yunshu-Cache-Store: off` is cancelled when its client leaves.
+- An explicit cancel, `DELETE /v1/requests/{id}`, stops a generation at once.
+- `YUNSHU_ORPHAN_GRACE_SECONDS=0` cancels at disconnect.
+
+## When a request is refused
+
+| Status | Reason |
+|---|---|
+| `429` | Too many requests in flight (`YUNSHU_QUEUE_LIMIT`, 64 per class) or the rate limit |
+| `503` | Memory pressure while other requests run; retry after the given time |
+| `507` | The request cannot fit in memory even alone |
+
+## Related
+
+- [Architecture](/docs/developers/architecture)
+- [Round driver](/docs/developers/round-driver)
+- [Memory](/docs/internals/memory)

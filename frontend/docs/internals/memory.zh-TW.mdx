@@ -1,141 +1,59 @@
 ---
-title: 記憶體管理
-description: Yunshu 如何編列、記帳並歸還統一記憶體：快取預算、閒置修剪與保持暖機心跳、壓力下的准入控制，以及多模型模式下的模型淘汰。
+title: 記憶體
+description: Yunshu 執行時 Mac 的記憶體用在哪裡、怎麼決定哪些工作可以開始，以及閒置時歸還什麼。
 ---
 
-記憶體是本機引擎的第一道限制：權重、KV 快取、前綴快取與 MLX 自己的配置器緩衝池，全都和你的應用程式共用同一塊統一記憶體。本頁說明程式碼如何編列這些記憶體、如何顯示是誰在持有，以及如何歸還不再需要的部分。內容只陳述程式碼實際做的事；設定項目請見[設定](/docs/guides/configuration)。
+在 Mac 上，模型、快取和你的其他程式共用同一塊記憶體。Yunshu 盡量避免動用置換空間（swap）：它替系統保留一部分，放不下的請求先排隊，閒置時把記憶體還回去。
 
-## 它做什麼
-
-四個機制彼此配合，都不會改變模型輸出。
-
-- **預算**限制會增長的快取：RAM 與 SSD 上的前綴快取（APC），以及預填步驟之間保留的 MLX 已釋放緩衝池。
-- **記帳**回答「誰持有記憶體」。`GET /v1/yunshu/memory` 會回傳持有者帳本（`yunshu_gateway/memory_ledger.py`），只由行程本來就維護的計數器建立。沒有來源的數字為 `null`，以相減推算出歸屬的持有者會標示 `estimated: true`。
-- **閒置歸還**（`yunshu_engine/idle_memory.py`）在 runner 清空工作後歸還記憶體：先做循環垃圾回收，再修剪 MLX 的緩衝池與空閒的 malloc 分頁。
-- **壓力控制**會拒絕可能讓行程記憶體耗盡的新工作，並在多模型模式下淘汰模型（`ModelManager`，由唯一的 `MemoryLedger` 驅動）。
-
-## 為什麼這樣設計
-
-對一部也會拿來做其他事的機器來說，伺服器「沒有 OOM」還不夠。設計原則是：每一 GiB 被保留的記憶體都有說得出名字的持有者，而閒置的伺服器會歸還不需要的部分。唯一刻意的例外是：有上限的已釋放 MLX 緩衝池會在請求之間保留，因為下一次快取還原與預填會重用這些緩衝區，它由閒置修剪釋放。
-
-## 閒置歸還與保持暖機
-
-batch runner 沒有工作時會呼叫 `IdleMemory.drained()`；新請求會呼叫 `activity()` 並取消所有待處理的動作。
-
-- 經過 `COLLECT_AFTER_S` = 2 秒後執行一次 `gc.collect()`。只被參照循環持有的陣列（已結束請求的產生器、閉包、快取）否則得等 Python 的循環回收器，而閒置的伺服器上它可能很久都不會執行。這段延遲讓連續到來的請求不必承擔此成本。
-- 連續 `IDLE_TRIM_S` = 30 秒沒有請求後執行修剪：清除還原緩衝區、釋放 MLX 的配置器緩衝池，並在 macOS 上把已釋放的大塊堆積記憶體還給系統。模型載入或卸載後也會做同樣的事：macOS 會替行程留著最近 64 塊，並算在它的記憶體裡。仍在使用中的物件維持配置。
-- **保溫心跳**（`HEARTBEAT_S = 1`）執行不碰模型陣列的微小矩陣乘法。它維持已鎖定權重駐留，不提高 wired-memory 上限；該上限由生成建立，記憶體壓力會釋放它。
-- 修剪之後，**只要 Mac 還有空間，權重就繼續鎖在記憶體裡**，心跳也繼續。gateway 每 2 秒確認一次：沒有記憶體壓力、swap 在一分鐘內沒有增加，而且留給 macOS 的記憶體全部真的空著（要開始鎖定則需兩倍）。任何一項不成立，就立刻還原先前的 wired 上限，並停用這條規則 5 分鐘。載入模型或請求缺空間時，會先放開權重，再考慮卸載模型。在 128 GB 的 M5 Max 上以 Qwen4-35B 實測：休息 45 秒後的首 token 是 71 到 74 ms，原本是 434 到 553 ms；連續閒置十分鐘沒有壓縮或 swap，GPU 平均功率 0.03 W。空間不夠的 Mac 會在修剪時放開權重。
-
-計時器執行緒只負責提交工作。所有 MLX 呼叫都在序列化的 MLX executor 上執行，且每個階段都會再次確認 runner 仍處於閒置。
-
-下圖顯示請求結束後的閒置排程。
-
-```mermaid
-stateDiagram-v2
-    [*] --> Busy
-    Busy --> Draining: "runner 清空"
-    Draining --> Collected: "2 s: gc.collect"
-    Collected --> Trimmed: "30 s: 釋放緩衝池"
-    Draining --> Busy: "新請求"
-    Collected --> Busy: "新請求"
-    Trimmed --> Busy: "新請求"
-    note right of Draining
-        1 Hz 心跳維持既有駐留
-    end note
-```
-
-## 預算
-
-| 持有者 | 預算 | 預設行為 |
-|---|---|---|
-| APC RAM | `YUNSHU_APC_MEMORY_GB` | 扣除權重與保留量後的一半，最多整機四分之一；有可用 SSD 時上限 1 GiB，沒有時 32 GiB；不足 1 GiB 停用 |
-| APC SSD 層 | `YUNSHU_APC_DISK_GB` | 磁碟區的四分之一，最多 64 GiB；整個目錄共用一份預算，最久未使用的檔案先被移除 |
-| 其他 APC 層 | `YUNSHU_APC_DISK_TIERS` | 未設定：僅 SSD |
-| MLX 已釋放緩衝區池 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自動上限 1 GiB；權重剩餘空間少時更小 |
-| APC 旁的草稿視窗 | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
-
-RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算的 `YUNSHU_APC_WARM_SHARE`（預設 0.4），所以 APC 的 RAM 總量不會增加。各層本身請見[提示詞快取](/docs/guides/prompt-caching)。
-
-## 壓力控制與模型淘汰
-
-**准入控制。** `yunshu_gateway/admission.py` 以 MLX 使用中記憶體除以建議的 Metal 工作集來計算壓力。當有其他請求正在執行，且壓力達到或超過 `YUNSHU_MEMORY_PRESSURE_REJECT`（預設 0.95）時，新的生成請求會收到 `503` 並附上 `Retry-After`。閒置的伺服器永遠不會拒絕；設為 `0` 則關閉檢查。
-
-**多模型模式。** `ModelManager` 以延遲方式載入模型，並為每個模型保留一筆含 `is_pinned`、選用的 `keep_alive_s` 與租約計數的項目。
-
-- 每次載入都先做規劃（`plan_fit`，`fit_check` 與主控台預覽呼叫的是同一個函式）：權重加上 KV 保留量與模型名額（`max_models`）會對照可淘汰的對象檢查，放不下的載入會在淘汰任何模型之前就拋出 `MemoryError`。通過之後 `_ensure_memory_available` 才會淘汰最久未使用的模型，直到新模型能放進 `max_memory_bytes`。
-- 被淘汰者必須已載入、未釘選、沒有被進行中的請求租用，且能證明處於閒置（`_find_lru_victim`）。對無法證明閒置的引擎，非強制卸載會被拒絕。
-- 卸載之後，管理器會輪詢直到 Metal 真正釋放緩衝區（settle barrier，`settle_timeout_s` 為 5 秒），並使用實測的差值。
-- 閒置卸載使用 `effective_keep_alive`：優先採用模型自己的 `keep_alive`（請求上 Ollama 風格的 `keep_alive` 欄位），否則使用 `YUNSHU_MODEL_TTL_SECONDS`（未設定：永不卸載）。已釘選的模型不會因閒置而卸載。
-- 帳本的淘汰策略（`MemoryLedger.enforce`，在載入後與輪詢迴圈中執行）會把 MLX 使用中記憶體與 `YUNSHU_MAX_MEMORY_GB` 比較（未設定：統一記憶體的 80%；`disabled` 則關閉），超過時淘汰最久未使用的模型。若只載入了一個未釘選的模型，它會保持載入，請求照常執行，策略只記錄警告。已載入的模型在帳本中持有一筆依實測大小的 `weights` 租約。
-- `GET /v1/yunshu/models/{id}/fit` 會模擬執行載入時的檢查（`ModelManager.fit_check`）。
-
-在單一模型模式下，該模型會被回報為已釘選，永遠不會被釋放。
-
-## 記憶體准入
-
-引擎在記憶體不足時降級或等候，而不是 swap，並說明原因（`YUNSHU_MEMORY_ADMISSION`，預設開啟；只影響排程，輸出不變）。
-
-1. **載入時。** 讀取權重之前，`plan_load` 檢查權重 + 作業系統保留量（`YUNSHU_MEMORY_RESERVE_GB`，預設為 RAM 的 5%，至少 4 GiB）+ 最小 KV 與工作區是否放得進實體記憶體（或 `YUNSHU_MAX_MEMORY_GB`）。放不下就以清楚的 `MemoryError` 拒絕載入，旁邊若有 `-ple-ssd` 檢視會直接指出。載入後 APC RAM 預算會縮小到權重之外剩餘的空間，日誌 `Memory plan:` 會說明縮了多少。
-2. **請求准入。** 新請求的 KV（提示詞 + `max_tokens`）與預填工作區，對照即時餘裕檢查：macOS 空閒 + 非活躍 + 可清除頁、MLX 可回收的緩衝快取、核心壓力等級、swap 增長，再扣掉執行中請求仍會成長的部分。沒有餘裕的請求留在佇列等候；閒置伺服器的第一個請求一律放行，除非它連單獨執行都放不下（KV 與預填工作區超過權重之後 Metal 建議工作集剩下的空間）：此時回應 HTTP 507、`error.code: memory_limit` 與具體數字，而不是讓所有請求一起耗盡 Metal 記憶體。等候在即時進度的 `queue_reason: "memory"` 與 `queue_detail`、回應的 `x_yunshu.reasons.queue.waited_ms` 和 `yunshu_memory_admission_*` 指標中可見。
-3. **釋出。** 可用記憶體低於保留量（或核心回報警告壓力）時，APC RAM 項目由舊到新釋出，有設定 SSD 層時寫入 SSD，不會先走到 swap（`yunshu_memory_pressure_sheds_total`、`yunshu_memory_pressure_shed_bytes_total`）。
-
-### 一個請求怎麼估算
-
-文字或視覺 prompt 的估算是下列相加：prompt 與 `max_tokens` 的 KV（每 token 位元組由模型形狀推得，載入時在實際快取上量到更大值時取較大者）；一個最多 2048 token 的預填分塊工作區，隨上下文變大（能量測時於載入時量測，否則用公式）；以及家族特有項目，例如前綴快取檢查點複本與 MTP 頭的 KV。之後再多要 12%。分塊大小固定，語言與視覺模型沒有設定可以改。
-
-`YUNSHU_KV_PRECISION`（預設 `bf16`；`int8` 等其他值有損）改變解碼批次存放 KV 的方式。不論設什麼值，估算都以 `bf16` 計，因為預填與前綴快取仍是 `bf16`。Flash-Next 只接受 `bf16`，視覺語言檢查點接受 `bf16` 或 `int8`。
-
-## 圖像、語音、嵌入等非 LLM 請求
-
-圖像、TTS、ASR、嵌入、重排與分類引擎的每個公開入口，都與 LLM 請求通過同一個准入（`MemoryLedger.request`）：等待足夠的餘裕、在請求期間持有一筆以暫時峰值計的 `workspace` 租約，並計為 GPU 忙碌，因此只提供圖像或語音的伺服器閒置時也會修剪緩衝池。估計值是請求形狀的實測函式，不是猜的。准入只決定請求何時執行：圖像解碼超過 100 萬像素時僅依像素數分塊，不會隨記憶體切換演算法（所以 1024² 的圖保留量比 1536² 的還多）。 非 LLM 請求若等待 120 秒（`MemoryLedger.HOLD_MAX_S`）仍拿不到執行中工作所佔用的記憶體，會以 `503` `memory_busy` 加 `Retry-After: 5` 拒絕（`error.x_yunshu` 含 `reason`、`retry_after_s`；Messages 路由為 `overloaded_error`），而不是無止境等待。LLM 執行器會回報其執行中請求尚未實際配置的 KV，因此與它並行的圖像／語音／嵌入請求會等候這部分空間（僅單向：LLM 執行器自身的准入不計其他主機已保留但尚未配置的工作區）。`GET /v1/yunshu/memory` 的 `admission` 依請求計數判定（`admit`、`hold`、`refuse`；對已被擋下的請求重新檢查不會重複計數）。
-
-| 請求 | 權重之外的實測工作集 |
-|---|---|
-| 圖像，Z-Image-Turbo（寬 x 高） | 512² 5.1 GiB、768² 7.5 GiB、1024² 13.3 GiB（未分塊解碼）、超過 100 萬像素 5.1 GiB（分塊） |
-| 語音，Kokoro（字元數） | 45：0.8 GiB、180：2.3 GiB、720 以上：2.8 GiB |
-| 語音，Qwen3-TTS 1.7B（字元數） | 45：1.9 GiB、180：4.9 GiB、360：6.0 GiB、2880：13.4 GiB |
-| 轉錄，Qwen3-ASR 1.7B（音訊秒數） | 5：1.0 GiB、120：2.0 GiB、300：3.0 GiB；Whisper small 任何長度約 0.9 GiB |
-| 嵌入，Qwen3-VL 2B（文字詞數） | 16：0.2 GiB、512：0.8 GiB、8192：0.9 GiB |
-| 重排，Qwen3-Reranker 0.6B（最長一對的詞數） | 34：0.1 GiB、130：0.3 GiB、514：0.7 GiB |
-
-請求以「往上一個實測大小」估計（不內插）。OCR 走 LLM 的閘門；圖像條件、inpainting、ControlNet、分類，以及沒有實測的模型家族只計為忙碌、不保留任何量。
-
-
-## 保證
-
-- 閒置歸還、緩衝池大小與保持暖機心跳都不會改變輸出。心跳的 matmul 不碰任何模型陣列，而緩衝池設定在登錄表中的描述是「allocator only; output unchanged」。
-- 帳本只讀取計數器。它不執行任何 GPU 工作、不遍歷垃圾回收器，也不啟動子行程。所有 `*_gb` 欄位皆為二進位 GiB，旁邊附有精確的 `*_bytes`。
-- 有損的省記憶體手段是使用者選項，預設為無損，基準測試絕不會把它們開啟：`YUNSHU_KV_PRECISION`（`int8`、`auto`、`q2`-`q4`）、`YUNSHU_APC_WARM=int8|int4` 與 `YUNSHU_QUANT_MODE`。
-
-## 設定
-
-| 設定 | 預設 | 作用 |
-|---|---|---|
-| `YUNSHU_MAX_MEMORY_GB` | 未設定（多模型模式下為統一記憶體的 80%） | 帳本淘汰策略使用的行程記憶體上限；`disabled` 則關閉 |
-| `YUNSHU_MODEL_TTL_SECONDS` | 未設定 | 多模型：卸載閒置達此時間的模型 |
-| `YUNSHU_MEMORY_PRESSURE_REJECT` | 0.95 | 忙碌時，超過 Metal 工作集此比例就拒絕新請求 |
-| `YUNSHU_MEMORY_ADMISSION` | 開 | 沒有記憶體餘裕的請求留在佇列、壓力下釋出 APC RAM、載入時調整 APC 預算 |
-| `YUNSHU_MEMORY_RESERVE_GB` | RAM 的 5%，至少 4 | 為 macOS 保留的記憶體 |
-| `YUNSHU_APC_MEMORY_GB` | 自動計算 | APC 的 RAM 預算；0 則停用快取 |
-| `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 自動計算 | 預填步驟之間保留的已釋放緩衝池 |
-| `YUNSHU_FOOTPRINT_SAMPLE_MS` | 0（關閉） | 取樣 `phys_footprint` 並在 `/metrics` 匯出峰值 |
-
-在記憶體吃緊的主機上，INFERENCE 指南的長時間測試使用 `YUNSHU_APC_MEMORY_GB=4` 與 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B；峰值因此降低，數字未記錄在基準測試紀錄中）。只有多模型主機才需要 `YUNSHU_MAX_MEMORY_GB`。
-
-## 限制
-
-- 閒置排程屬於 batch runner。
-- 當沒有實測值時，帳本的權重數字會退回使用模型管理器的估計值，並以 `estimated: true` 標示。
-- `yunshu_engine/memory_census.py` 可以指出每個存活陣列的持有者，但它會遍歷物件圖並暫停直譯器，所以只用於診斷，絕不會在服務路徑上執行。
-- 淘汰需要引擎處於閒置。有進行中請求或租約的模型絕不會被卸載。
-
-## 如何驗證
+## 看看誰佔了記憶體
 
 ```bash
-curl -s localhost:8000/v1/yunshu/memory | python -m json.tool
-uv run pytest tests/unit/test_idle_memory.py \
-  tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_admission.py -q
+curl -s http://localhost:8000/v1/yunshu/memory | python3 -m json.tool
 ```
 
-第一個指令會列出每個持有者、其來源，以及是否為估計值。在伺服器日誌中，`idle memory:` 開頭的行會顯示回收、修剪，以及 wired 上限的維持與釋放。保留記憶體的長時間測試是 `tests/unit/test_soak_retained_memory.py`。
+回應會列出每個佔用者，例如模型權重或前綴快取。伺服器量不到的數字是 `null`；用相減推算的數字會標 `estimated: true`。
+
+## 載入模型時
+
+引擎先確認權重、系統保留量加上一段短對話放得下。保留量（`YUNSHU_MEMORY_RESERVE_GB`）是 RAM 的 5%，至少 4 GiB。放不下的模型在讀權重之前就拒絕。載入後，前綴快取的額度會縮到剩餘空間的範圍內。
+
+## 請求進來時
+
+引擎估計這個請求需要多少：提示詞與 `max_tokens` 的 KV 快取，加上讀提示詞的工作記憶體。再多加 12%，和 Mac 現在拿得出的量比較。
+
+- 放不下的請求先等待，進度資訊會顯示 `queue_reason: "memory"`。
+- 就算單獨執行也放不下的請求，回 `507` 並附上數字。
+- 有其他請求在跑、而 GPU 工作集用量超過 95%（`YUNSHU_MEMORY_PRESSURE_REJECT`）時，新請求收到 `503` 和 `Retry-After`。
+
+圖片、語音、嵌入和重排序請求也走同一道關卡。等執行中工作佔住的記憶體超過 120 秒，就回 `503` `memory_busy`。
+
+`YUNSHU_MEMORY_ADMISSION=0` 可以關掉排隊。它只影響工作何時執行，不影響結果。
+
+## 記憶體吃緊時
+
+引擎在系統開始置換之前，先丟掉可以重建的東西：先是暫存的回覆和編碼過的圖片，再是前綴快取項目（有 SSD 層就移到 SSD）。
+
+多模型時，載入空間不足會卸載最久沒用的模型。被釘選、正在回應請求，或無法確定已閒置的模型不會被卸載。沒有可卸載的就等待。
+
+`keep_alive` 或 `YUNSHU_MODEL_TTL_SECONDS` 到期，模型也會自行卸載。`YUNSHU_MAX_MEMORY_GB` 設定整個行程的上限，沒設時是統一記憶體的 80%。
+
+## 伺服器閒置時
+
+```mermaid
+flowchart LR
+  B["忙碌"] --> C["閒置 2 秒：回收 Python 垃圾"]
+  C --> T["閒置 30 秒：釋放多餘的 GPU 緩衝區"]
+  T --> W["Mac 有餘裕時權重保持就緒"]
+```
+
+讓權重維持 wired（鎖在 RAM 裡），休息後的第一個回覆會比較快開始。一個很小的心跳讓它們留在那裡。記憶體吃緊或開始置換就放掉，需要空間的載入或請求也會讓它放掉。
+
+## 省記憶體的設定
+
+- `YUNSHU_APC_MEMORY_GB`：前綴快取上限，`0` 表示關閉。
+- `YUNSHU_PREFILL_BUFFER_CACHE_GB`：已釋放 GPU 緩衝區的保留池上限，預設最多 1 GiB。
+- `YUNSHU_KV_PRECISION=int8`：解碼用的 KV 記憶體減半。有損，而且 Qwen4 模型不接受。
+
+## 程式在哪裡
+
+`memory_ledger.py` 記帳和淘汰規則，`memory_admission.py` 是每個請求的檢查，`idle_memory.py` 是閒置時的工作，`yunshu_gateway/memory_ledger.py` 提供這個端點。

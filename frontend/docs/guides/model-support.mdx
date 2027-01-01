@@ -1,116 +1,127 @@
 ---
 title: Model support
-description: Which model families and modalities Yunshu serves, and which serving path and optional extra each one uses.
+description: Which models Yunshu can run, how to pick one that fits your Mac, and what each kind of model needs.
 ---
 
-Yunshu loads MLX checkpoints. It detects what kind of model a folder holds from its files and `config.json`, then picks an engine for it. Being loadable upstream (in `mlx-lm`, `mlx-vlm` or `mlx-audio`) does not certify every Yunshu endpoint or feature for that model. The model card that `GET /v1/models` returns for each model (under the `yunshu` field of each item) describes what the loaded model can do; check it before relying on tools, structured output, logprobs or media input.
+Yunshu runs models in MLX format, Apple's format for its chips. It reads the model folder, works out what kind of model it is, and serves it. A model from the Hugging Face cache works too.
 
-## Support tiers
+## Pick a model that fits
 
-| Tier | Models | What it means |
+```bash
+yunshu model starters
+```
+
+This lists checked models and says whether each fits your Mac. These three are the list:
+
+| Model | Good for | Size of weights |
 |---|---|---|
-| Tuned | Qwen3.8-27B (the first fully tuned checkpoint), Qwen3.8-Flash-Next and the official Qwen4-35B-A3B | Own packed layer, MTP and DFlash2 drafting, split-invariant prefill and an exact prefix cache; a change to any of these ships only through the [quality gate](/docs/developers/verification). |
-| Tier 1 | The Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe` model types) | Speculative decoding (MTP or a matching drafter) and prefix caching. |
-| Generic text | Other text models that `mlx-vlm` can load | Served by the batch runner (generic or dense layer). Upstream support is the limit. |
-| Generic vision-language | Other `mlx-vlm` models | Served by the batch runner. Model-specific media, template and capability limits apply. |
-| Other modalities | Speech, embeddings, ranking, OCR, image generation | Available through their own engines and optional extras; see below. |
+| `mlx-community/Qwen3.5-0.8B-MLX-bf16` | A first test, reads pictures | about 1.6 GB |
+| `mlx-community/Qwen2.5-3B-Instruct-4bit` | A small, fast text model | about 1.8 GB |
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | Everyday chat, tools and pictures | about 5.5 GB |
 
-Refused at load, with a clear `ModelLoadError` in the model card `error` field and the server start-up reason and no weights loaded: diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`), because Yunshu decodes autoregressively and would emit garbage; and image checkpoints in a flat layout without a `transformer/` directory (Lance / Wan).
+Download one with `yunshu pull`, then start it with `yunshu serve`. Check it first with `yunshu doctor -m <model>`, which tells you whether it fits.
 
-## Families and example checkpoints
+## Which models work best
 
-| Family | Example checkpoint | Notes |
+| Level | Models | What you get |
 |---|---|---|
-| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | Tuned. MTP head, or a DFlash2 drafter if one is installed. |
-| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | Tuned. 35 GB on disk, pictures work, very long conversations. |
-| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | Tuned. 77 GB on disk; needs a large-memory Mac. `yunshu prepare` speeds up cold starts. |
-| Other Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | Same engine and cache; drafting if the checkpoint has an MTP head. |
-| GLM-5.3, DeepSeek-V4-Flash | | Large models; experts can be streamed from the SSD. |
-| Gemma 4, Qwen-VL, Qwen-Omni and other mlx-vlm models | | Pictures, audio and video where the model takes them. |
-| MiniCPM-o 5.5 | converted on your Mac | Text, pictures, video, recordings; spoken answers. See [MiniCPM-o 5.5](/docs/guides/minicpm-o). |
-| MiniCPM5, MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | Tools and thinking; the V models take pictures and video. |
-| Pictures | Z-Image, Qwen-Image 2.1, FLUX.2 klein, SeedVR2 | See [Pictures](/docs/guides/pictures). |
-| Video | MiniMax-H3 | Text to video with sound; its licence excludes the EU, UK, South Korea and the US. |
-| Speech to text | Whisper, Qwen3-ASR, Cohere Transcribe 2 and Nano | Long recordings run in slices. |
+| Tuned | Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.8-Flash-Next | Their own speed work, drafting and an exact prompt cache |
+| Qwen3.5 family | Qwen3.5 and 3.6 models | Drafting and the prompt cache |
+| Other text and picture models | What `mlx-vlm` can load | They run; their limits are the model's own |
+
+Drafting means a small helper guesses the next words to make replies faster. The prompt cache means Yunshu does not read the same text twice.
+
+## Example models
+
+| Family | Example | Notes |
+|---|---|---|
+| Qwen3.8-27B | `Jundot/Qwen3.8-27B-oQ4e-mtp` | Tuned |
+| Qwen4-35B-A3B | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | Tuned, reads pictures, long conversations |
+| Qwen3.8-Flash-Next | `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` | Tuned, 77 GB, needs a large Mac |
+| Qwen3.5 / 3.6 | `mlx-community/Qwen3.5-9B-MLX-4bit` | Same speed work |
+| GLM-5.3, DeepSeek-V4-Flash | | Large; parts can stay on the SSD |
+| Gemma 4, Qwen-VL, Qwen3-Omni | | Pictures, audio or video where the model takes them |
+| MiniCPM5, MiniCPM-V | `mlx-community/MiniCPM-V-4.6-4bit` | Tools; the V models see pictures and video |
+| MiniCPM-o 5.5 | Converted on your Mac | [Guide](/docs/guides/minicpm-o) |
+| Inkling-2-Mini | `thinkingmachines/Inkling-2-Mini` | Text and pictures; set `max_tokens`, it can think at length |
+
+For a smaller Qwen3.8-Flash-Next download see also `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB, higher precision). Run `yunshu prepare` once on Flash-Next to shorten slow first answers.
+
+## What each kind of model needs
+
+The extra is an optional part you add when you [install](/docs/getting-started/install).
+
+| Kind | Examples | Used through | Extra | Status |
+|---|---|---|---|---|
+| Text | Most chat models | `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | none | <Support status="supported">supported</Support> |
+| Pictures in | Qwen-VL, Pixtral, Qwen3.5 | The same routes | `vision` | <Support status="supported">supported</Support> |
+| Speech to text | Whisper, Qwen3-ASR, Parakeet | `/v1/audio/transcriptions` | `audio` | <Support status="supported">supported</Support> |
+| Text to speech | Qwen3-TTS, Kokoro, Chatterbox | `/v1/audio/speech` | `audio` | <Support status="supported">supported</Support> |
+| Speech to speech | Qwen3-Omni | `/v1/realtime`, `/v1/omni/speech/stream` | `omni` | <Support status="partial">partial</Support> |
+| Text in pictures | OCR models | `/v1/ocr` | `vision` | <Support status="supported">supported</Support> |
+| Embeddings | EmbeddingGemma, Qwen3-VL-Embedding, BGE | `/v1/embeddings` | `embeddings` | <Support status="supported">supported</Support> |
+| Ranking and scoring | Rerankers, classifiers | `/v1/rerank`, `/v1/score`, `/v1/classify` | depends on the model | <Support status="supported">supported</Support> |
+| Pictures out | Z-Image, Qwen-Image, FLUX.2 klein, SeedVR2 | `/v1/images/*` | `imagegen` | <Support status="supported">supported</Support> |
+| Video out | MiniMax-H3 | `/v1/videos` | `audio` | <Support status="supported">supported</Support> |
+| Decisions | Clef | `/v1/decisions` | `vision` | <Support status="partial">partial</Support> |
+| Voice conversion, speech clean-up | | | | <Support status="unsupported">not supported</Support> |
+
+- Speech to speech uses the loaded model for both. With `YUNSHU_REALTIME_OMNI=off`, or another model, live talk goes through speech to text, the chat model and text to speech.
+- Decisions accept the Clef kind of model only.
+- A route whose extra is missing answers with an error that says so.
+- The MiniMax-H3 licence excludes the EU, the UK, South Korea and the US.
+
+These are refused, with the reason, before any weights load:
+
+- Diffusion language models (`diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`).
+- Models that only `mlx-lm` can load.
+- Picture or video models without the expected folder layout, such as Lance and Wan.
+- A drafter or a plain encoder on its own.
+
+## Serve one model or many
+
+`yunshu serve -m <model>` serves one model, whatever name a request gives. Plain `yunshu serve`, or `--models-dir <dir>`, serves every model found and loads each when asked. See [Models](/docs/getting-started/models).
+
+## Check a model before you rely on it
+
+1. Run `yunshu doctor -m <model>`. It checks that the folder is complete and fits.
+2. Read the model in `GET /v1/models`. It lists what it can do.
+3. Send a request for each thing you need, such as tools, JSON output or pictures.
 
 ## Serving path
 
-Every language and vision-language model is served the same way: each request is a row in a shared batch, with its own sampling, a prefix cache where the model's cache restores exactly, and pictures, audio and video in the same prompt. The packed Qwen3.5 and Flash-Next layers add speculative decoding (`YUNSHU_MTP`, `YUNSHU_DRAFT`), also with several requests at once; other models use a generic layer.
+Every text and picture model is served the same way. Requests that arrive together are run together, each with its own sampling. The Qwen3.5 family and Flash-Next add drafting. A `lora_adapter` works on text-only models.
 
-A `lora_adapter` request works on text-only checkpoints of the generic or dense layer; other models refuse it. `yunshu doctor -m <model>` says which speculative path a Qwen3.5-family model will use.
+### Speed choices
 
-## Modalities and the routes that use them
+`yunshu tune spec <model>` measures no drafting, the model's own drafter and a DFlash2 drafter. Add `--write` to save the winner. `YUNSHU_YARN_FACTOR` lets Qwen3.5-family models read longer text, see [Settings that change the answer](/docs/guides/options).
 
-Detection runs on the model folder. The extra column names the optional install extra from [Install](/docs/getting-started/install) that the engine needs.
+## Checked on real servers
 
-| Model kind | Examples of detected types | Routes | Extra | Status |
-|---|---|---|---|---|
-| Text LLM | Any text architecture `mlx-vlm` can load (one that only `mlx-lm` implements is refused at load) | `POST /v1/chat/completions`, `POST /v1/completions`, `POST /v1/responses`, `POST /v1/messages` | none | <Support status="supported">supported</Support> |
-| Vision-language | `vision_config` models such as Qwen-VL, Pixtral, Mistral 3 and the Qwen3.5 family | The same chat routes, with image parts | `vision` | <Support status="supported">supported</Support> |
-| Speech-to-text | `whisper`, `qwen3_asr`, `parakeet`, `qwen2_audio` | `POST /v1/audio/transcriptions`, `POST /v1/audio/translations` | `audio` | <Support status="supported">supported</Support> |
-| Text-to-speech | `qwen3_tts`, `kokoro`, `chatterbox` | `POST /v1/audio/speech` | `audio` | <Support status="supported">supported</Support> |
-| Native speech-to-speech | Qwen3-Omni (a model with a Talker) | `POST /v1/omni/speech/stream`, and the Realtime sockets | `omni` | <Support status="partial">partial</Support> |
-| OCR | Models whose type or name contains `ocr` | `POST /v1/ocr` | `vision` | <Support status="supported">supported</Support> |
-| Embeddings | `mlx-embeddings` models, EmbeddingGemma 2, Qwen3-VL-Embedding | `POST /v1/embeddings` | `embeddings` | <Support status="supported">supported</Support> |
-| Reranking and scoring | Cross-encoder rerankers, sequence-classification heads | `POST /v1/rerank`, `POST /v1/classify`, `POST /v1/score` | depends on the model (`embeddings` or `vision`) | <Support status="supported">supported</Support> |
-| Image generation | Z-Image, Qwen-Image, FLUX.2 klein, SeedVR2 | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations` | `imagegen` | <Support status="supported">supported</Support> |
-| Typed decisions | Clef / Clef-flash joint schema heads | `POST /v1/decisions` | `vision` | <Support status="partial">partial</Support> |
-| Video generation | MiniMax-H3 | `POST /v1/videos` | `audio` | <Support status="supported">supported</Support> |
-| Standalone speech-to-speech | Voice conversion, speech enhancement models | none | | <Support status="unsupported">not supported</Support> |
+A `pass` means that call worked on that checkpoint. Other checkpoints of the same family may behave differently.
 
-Notes on the partial rows:
+| Checkpoint | Family | Load | Chat | Stream | Tools | Pictures | Notes |
+|---|---|---|---|---|---|---|---|
+| `openjev-MLX-4bit` | Qwen3.5 | pass | pass | pass | pass | untested | Does not take pictures |
+| `Qwen3.5-9B-MLX-4bit` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen3.5-2B-MLX-bf16` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen3.5-0.8B-MLX-bf16` | Qwen3.5 | pass | pass | pass | pass | pass | |
+| `Qwen2.5-3B-Instruct-4bit` | Qwen2 | pass | pass | pass | pass | untested | Text only |
+| `gemma-4-e4b-it-bf16` | Gemma 4 | pass | pass | pass | pass | pass | Forced tool choice is refused |
+| `gemma-4-e2b-it-4bit` | Gemma 4 | pass | pass | pass | FAIL | pass | Forced tool call fails |
+| `Qwen3-Omni-30B-A3B-Instruct-4bit` | Qwen3-Omni | pass | pass | pass | pass | pass | |
+| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | Nemotron | pass | pass | pass | pass | pass | |
+| `d1-3B` | LFM2-VL | pass | pass | pass | pass | pass | |
+| `d1-3B-MLX-8bit` | LFM2-VL | pass | pass | pass | pass | pass | |
+| `MiniCPM5-2B-mlx-4Bit` | MiniCPM | pass | pass | pass | pass | untested | Does not take pictures |
+| `MiniCPM-V-4.6-4bit` | MiniCPM-V | pass | pass | pass | pass | pass | |
+| `MiniCPM-V-4.7-1B-4bit` | MiniCPM-V | pass | pass | pass | pass | pass | |
 
-- **Native speech-to-speech** works when the served model has a Talker (Qwen3-Omni). The voice path then reuses the already loaded model instead of loading a second copy. It is switched off for other models, or with `YUNSHU_REALTIME_OMNI=off`, in which case Realtime falls back to speech-to-text, then the LLM, then text-to-speech. Large Omni checkpoints need a lot of unified memory.
-- **Typed decisions** accept only the Clef joint schema head. Other decision-head families are rejected, and a chat model sent to the decision route returns an error.
+With Gemma 4 E4B, put the text before the audio recording. Recognition is better that way.
 
-A standalone speech-to-speech model, or a video model other than MiniMax-H3, fails to load with a message saying so. When extras are missing, the related routes report the missing dependency instead of returning placeholder output (for example `POST /v1/images/generations` returns 503 without the `imagegen` extra).
+## Family and feature table
 
-## Single-model and multi-model serving
-
-`yunshu serve -m <model>` serves one model and treats the `model` field of a request as advisory. `yunshu serve --models-dir <dir>` registers every model it finds and loads them on demand; the engine type (text, vision, audio, image, decision) is chosen per model by the detection above. See [Models](/docs/getting-started/models).
-
-## Validating a model
-
-Check a checkpoint before depending on it:
-
-1. `yunshu doctor -m <model>` checks that the folder is complete and fits in memory.
-2. Read the model's entry in `GET /v1/models` for its capabilities.
-3. Send a request for each feature you rely on (tools, JSON schema, streaming, stop sequences, logprobs, cancel) against the running server.
-
-Support in this table describes what the code handles. It is not a promise that every checkpoint of a family works with every feature.
-
-## Inkling-2-Mini (Thinking Machines)
-
-A looped mixture-of-experts model: the middle 12 of its 24 layers run three times per token, 128 experts with 8 routed per token, 26.4B parameters with 3.4B active per pass, 1M-token context, text and images in. It runs on the generic layer with no family code in the engine.
-
-- **Checkpoint:** the vendor's own `thinkingmachines/Inkling-2-Mini` (19.5 GB, NVFP4 and MXFP8 experts), the lossless reference. Community MLX conversions with other tensor layouts are not served.
-- **Output:** replies are framed messages; the server splits them into `reasoning_content`, `content` and `tool_calls`, and frame markers never reach the text.
-- **Reasoning:** on by default. `reasoning_effort` accepts `none` to `max`; `none` renders the template's lowest rung, which the vendor says does not fully disable reasoning. Set `max_tokens`: the model can loop in long reasoning.
-- **Prefix cache:** RAM and SSD tiers. **Speculation:** none by default.
-- **Memory:** about 27.6 GB peak on an M5 Max. Real-server receipt (2026-11-30): load, chat, stream, tools, reasoning and vision pass.
-
-## Choosing the speculation mode and long context
-
-`yunshu tune spec <model>` times spec off, the MTP head and a DFlash2 drafter (those the checkpoint offers) on the same short workload through a normal `yunshu serve` server, and `--write` saves the winner as `YUNSHU_DRAFT`. `YUNSHU_YARN_FACTOR` (default 1, the checkpoint's native rope) extends the window of Qwen3.5 and Qwen3.5-MoE checkpoints by YaRN at load time (factor 4 takes Qwen3.8-27B from 262144 to 1048576 tokens). It is a lossy quality option, never a default.
-
-## Qwen4-35B-A3B
-
-The checkpoint's MTP head drafts by default. A DFlash2 drafter also works (point `YUNSHU_DRAFT` at its directory); `yunshu tune spec <model>` times the choices on your machine. Speculation does not change the output.
-
-## Qwen3.8-Flash-Next (qwen4_exp)
-
-`Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, the n-gram embedding is read from the SSD) is the default; `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) is the higher-precision alternative. `yunshu prepare <model>` repacks the table once for a faster cold start. Memory and speed are on the [Benchmarks](/docs/guides/benchmarks) page.
-
-Earlier MiniCPM speed and memory results, Flash-Next storage measurements and Omni cache receipts remain in the [model validation reference](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MODEL_SUPPORT_2026-12-31.md). Their stated checkpoints and test limits apply.
-
-## Related
-
-- [Structured output](/docs/guides/structured-output)
-- [Prompt caching](/docs/guides/prompt-caching)
-- [CLI reference](/docs/guides/cli)
-- [Troubleshooting](/docs/guides/troubleshooting)
-
-## Family x feature matrix
+This table is generated from the engine's own feature list. It uses engine words.
 
 {/* BEGIN model-table:serving */}
 | feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
@@ -129,6 +140,8 @@ Earlier MiniCPM speed and memory results, Flash-Next storage measurements and Om
 | PLE rows from SSD (`ple_ssd_rows`) | engaged | engaged | engaged |
 {/* END model-table:serving */}
 
+## Model settings
+
 {/* BEGIN model-table:settings-models */}
 | setting | default | choices | stability |
 |---|---|---|---|
@@ -142,29 +155,8 @@ Earlier MiniCPM speed and memory results, Flash-Next storage measurements and Om
 | `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
 {/* END model-table:settings-models */}
 
-## Per-checkpoint checks
+## Next
 
-Recorded real-server checks, not a certification of every feature. `not run` means no completed check; `untested` means the model does not advertise that capability. The MiniCPM rows were checked on 2026-12-30; the other rows are earlier receipts.
-
-| Checkpoint | Family and path | Load | Chat | Stream | Tools | Vision | Notes |
-|---|---|---|---|---|---|---|---|
-| `Qwen3.8-27B oQ4e-mtp` | qwen3_5 (round driver, tuned) | not run | not run | not run | not run | not run | Not run |
-| `Qwen3.8-27B MLX-4bit (third-party build)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | Not run |
-| `qwen3.8-27b-4bit (kapitsa)` | qwen3_5 (round driver) | not run | not run | not run | not run | not run | Not run |
-| `openjev-MLX-4bit` | qwen3_5 (round driver) | pass | pass | pass | pass | untested | Image input not advertised |
-| `Qwen3.5-9B-MLX-4bit` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-2B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen3.5-0.8B-MLX-bf16` | qwen3_5 (round driver, tuned family) | pass | pass | pass | pass | pass |  |
-| `Qwen2.5-3B-Instruct-4bit` | qwen2 (text-only, round driver) | pass | pass | pass | pass | untested | Image input not advertised |
-| `gemma-4-e4b-it-bf16` | gemma4 (round driver) | pass | pass | pass | pass | pass |  |
-| `gemma-4-e2b-it-4bit` | gemma4 (round driver) | pass | pass | pass | FAIL | pass | See limits below |
-| `Qwen3-Omni-30B-A3B-Instruct-4bit` | qwen3_omni_moe (round driver) | pass | pass | pass | pass | pass |  |
-| `Nemotron-3-Nano-Omni-30B-A3B-4bit` | nemotron_h_nano_omni (round driver) | pass | pass | pass | pass | pass |  |
-| `d1-3B` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
-| `d1-3B-MLX-8bit` | lfm2_vl (round driver) | pass | pass | pass | pass | pass |  |
-| `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | Image input not advertised |
-| `MiniCPM5-2B-mlx-4Bit` | `llama` (generic layer, an OpenBMB model) | pass | pass | pass | pass | untested | Image input not advertised |
-| `MiniCPM-V-4.6-4bit` | `minicpmv4_6` (generic layer) | pass | pass | pass | pass | pass |  |
-| `MiniCPM-V-4.7-1B-4bit` | `minicpmv4_7` (generic layer) | pass | pass | pass | pass | pass |  |
-
-Gemma 4 E2B 4-bit failed the forced-tool check; E4B accepts `auto` but refuses forced `tool_choice`. Lance-3B did not become ready in that run. For Gemma 4 E4B 4-bit audio input, put text before the recording: the measured word error rate was 0.052 with text first and 0.126 with audio first (40 LibriSpeech clips); stock mlx-vlm behaved similarly.
+- [Models: download and remove](/docs/getting-started/models)
+- [Settings that change the answer](/docs/guides/options)
+- [Troubleshooting](/docs/guides/troubleshooting)

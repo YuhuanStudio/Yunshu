@@ -1,32 +1,39 @@
 ---
 title: 連接用戶端
-description: 將 OpenAI 與 Anthropic SDK、curl、Open WebUI 與程式碼代理指向本機的 Yunshu 伺服器，並確認伺服器狀態正常。
+description: 把應用程式或函式庫指向你 Mac 上的 Yunshu 伺服器，並確認它有回應。
 ---
 
-Yunshu 在 `/v1` 下提供 OpenAI API，並在 `/v1/messages` 提供 Anthropic Messages API。只要能設定 base URL 的工具都可以使用。
+Yunshu 接受和 OpenAI、Anthropic 服務相同的請求。只要應用程式或函式庫能改伺服器位址，就能改用你的 Mac。
 
-| | 值 |
+## 啟動伺服器
+
+```sh runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+讓這個終端機開著。伺服器在 `http://127.0.0.1:8000`，只有這台 Mac 能連。
+
+## 用戶端要填什麼
+
+| 欄位 | 值 |
 |---|---|
 | OpenAI base URL | `http://127.0.0.1:8000/v1` |
-| Anthropic base URL | `http://127.0.0.1:8000`（SDK 會自動附加 `/v1/messages`） |
-| API 金鑰 | 任意字串；若伺服器設有 token 或 API 金鑰，則使用該憑證 |
-| 模型名稱 | 單模型模式（`yunshu serve -m ...`）：任何名稱都會對應到所服務的模型。多模型模式（`--models-dir`）：使用 `GET /v1/models` 回傳的 id |
+| Anthropic base URL | `http://127.0.0.1:8000` |
+| API 金鑰 | 隨意字串；伺服器設了權杖或金鑰時填它 |
+| 模型名稱 | 只帶一個模型時任何名稱都可以；用 `--models-dir` 時用 `GET /v1/models` 的 id |
 
-使用 `--auth-token` 時，金鑰可以用 `Authorization: Bearer <token>`（OpenAI 用戶端）或 `x-api-key: <token>`（Anthropic 用戶端）傳入。請見[驗證與 API 金鑰](/docs/guides/auth-and-keys)。
+Anthropic 的位址不加 `/v1`，函式庫會自己加。
 
-<Callout type="warn">
-`yunshu serve` 預設綁定 `127.0.0.1`。若要從其他機器或 Docker 容器連線，請以 `--host 0.0.0.0 --auth-token <secret>` 啟動。沒有 token 也沒有 API 金鑰時，伺服器拒絕在非 loopback 位址啟動（`--allow-unauthenticated` 可覆寫）。
-</Callout>
+## 送出請求
 
-## 呼叫伺服器
-
-<Tabs items={["curl", "OpenAI Python", "OpenAI JavaScript", "Anthropic Python"]}>
+<Tabs items={["curl", "OpenAI Python", "OpenAI JavaScript", "Anthropic Python", "Anthropic JavaScript"]}>
 <Tab value="curl">
 
 ```bash
 curl http://127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model": "local", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "mlx-community/Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
 </Tab>
@@ -37,10 +44,8 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
 r = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Explain MLX in one sentence."}],
-    # Passed to chat templates that support it.
-    extra_body={"reasoning_effort": "medium"},
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
+    messages=[{"role": "user", "content": "Hello"}],
 )
 print(r.choices[0].message.content)
 ```
@@ -53,7 +58,7 @@ import OpenAI from "openai";
 
 const client = new OpenAI({ baseURL: "http://127.0.0.1:8000/v1", apiKey: "local" });
 const r = await client.chat.completions.create({
-  model: "local",
+  model: "mlx-community/Qwen3.5-9B-MLX-4bit",
   messages: [{ role: "user", content: "Hello" }],
 });
 console.log(r.choices[0].message.content);
@@ -67,7 +72,7 @@ import anthropic
 
 client = anthropic.Anthropic(base_url="http://127.0.0.1:8000", api_key="local")
 msg = client.messages.create(
-    model="local",
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
     max_tokens=512,
     messages=[{"role": "user", "content": "Hello"}],
 )
@@ -75,111 +80,83 @@ print(msg.content[-1].text)
 ```
 
 </Tab>
-</Tabs>
+<Tab value="Anthropic JavaScript">
 
-支援串流、工具、`response_format`（JSON schema）、`stop`、`logprobs` 與 `seed`；請見 [Chat Completions](/docs/api/chat-completions)、[Responses](/docs/api/responses) 與 [Messages](/docs/api/messages)。推理模型的思考輸出會與答案分開串流，位於 `delta.reasoning_content`。
+```ts
+import Anthropic from "@anthropic-ai/sdk";
 
-## 程式碼代理
-
-<Tabs items={["Claude Code", "Codex, OpenCode, Pi", "Cline and Roo Code", "Continue"]}>
-<Tab value="Claude Code">
-
-Claude Code 使用 Anthropic API：
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MODEL=local claude
+const client = new Anthropic({ baseURL: "http://127.0.0.1:8000", apiKey: "local" });
+const msg = await client.messages.create({
+  model: "mlx-community/Qwen3.5-9B-MLX-4bit",
+  max_tokens: 512,
+  messages: [{ role: "user", content: "Hello" }],
+});
+console.log(msg.content);
 ```
-
-</Tab>
-<Tab value="Codex, OpenCode, Pi">
-
-`yunshu launch <tool>` 讓該次工作階段連到執行中的伺服器。`yunshu launch list` 列出已安裝的工具。Claude Code 使用環境變數，Codex 使用指令列覆寫，opencode 使用 `OPENCODE_CONFIG_CONTENT`。Pi 只更新自己的 `providers.yunshu` 項目，並保留備份。手動設定與舊版啟動設定的遷移請見[代理](/docs/guides/agents)。
-
-</Tab>
-<Tab value="Cline and Roo Code">
-
-選擇提供者「OpenAI Compatible」，base URL 填 `http://127.0.0.1:8000/v1`，金鑰任意，模型填 `local`。
-
-</Tab>
-<Tab value="Continue">
-
-新增一個模型項目：`provider: openai`、`apiBase: http://127.0.0.1:8000/v1`、`model: local`。
 
 </Tab>
 </Tabs>
 
-`yunshu launch claude` 也會設定模型的實際 context window，並在你沒有自己的狀態列時，把 `yunshu statusline`（預填進度、解碼速度、最近一次快取命中）加到 Claude Code 的狀態列。伺服器端的 `web_search` 與 `web_fetch`、MCP connector，以及各代理支援的內容，請見[程式代理與 SDK](/docs/guides/agents)與[伺服器工具](/docs/api/server-tools)。
+串流、工具、JSON schema 輸出、停止字串和 `seed` 都可以透過這些函式庫使用，細節看 [Chat Completions](/docs/api/chat-completions)、[Responses](/docs/api/responses)、[Messages](/docs/api/messages)。會先思考的模型，思考內容和回答分開送，在 Chat Completions 裡是 `reasoning_content`。
 
-代理會送出冗長且重複的提示詞。前綴快取會重用共同的部分，所以第一輪之後只需預填新增的 token（[提示詞快取](/docs/guides/prompt-caching)）。
+## 在應用程式裡使用
 
-## Gemini 用戶端
+- **程式開發代理**（Claude Code、Codex、opencode、Pi）：`yunshu launch` 幫你設好，見[程式開發代理](/docs/guides/agents)。
+- **Cline、Roo Code**：提供者選 "OpenAI Compatible"，base URL 填 `http://127.0.0.1:8000/v1`。
+- **Continue**：`provider: openai`，`apiBase: http://127.0.0.1:8000/v1`。
+- **Open WebUI**：Settings、Connections、OpenAI API，填上網址和任意金鑰。
 
-Yunshu 在 `/v1beta` 下回應 Gemini API（`generateContent`、`streamGenerateContent`、`countTokens`、模型列表），base URL 是伺服器根位址。google-genai SDK 使用 `http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"}`；Gemini CLI 讀取 `GOOGLE_GEMINI_BASE_URL`。範例與限制見 [Gemini API](/docs/api/gemini)。
+Open WebUI 跑在 Docker 裡時，網址要用 `http://host.docker.internal:8000/v1`，伺服器要加 `--host 0.0.0.0 --auth-token auto` 啟動，把印出的權杖當金鑰。其他電腦要連線也是同樣的參數。
 
-## Open WebUI
+<Callout type="warn">沒有保護的伺服器，任何連得到的人都能用你的模型。沒有權杖或金鑰時，Yunshu 拒絕在網路位址上啟動。</Callout>
 
-<Steps>
-<Step>
+## Gemini 與 Ollama 用戶端
 
-啟動 Yunshu，讓容器可以連到它：`yunshu serve -m <model> --host 0.0.0.0 --auth-token <secret>`。只有 Open WebUI 在 Docker 中執行時才需要這一步。
+Yunshu 也支援 `/v1beta` 下的 Gemini API，以及根路徑上的 Ollama API。
 
-</Step>
-<Step>
+```python
+from google import genai
 
-在 Open WebUI 開啟「設定」，再選「連線」，然後選 OpenAI API。
-
-</Step>
-<Step>
-
-URL 填 `http://host.docker.internal:8000/v1`（Docker）或 `http://127.0.0.1:8000/v1`（原生），金鑰填你的 secret。
-
-</Step>
-</Steps>
-
-Yunmo 是另一個使用者專案，它的 `llm_adapter` 相容 OpenAI：把 `base_url` 設為 `http://127.0.0.1:8000/v1` 即可。
-
-## 檢查伺服器
-
-| 端點 | 驗證 | 用途 |
-|---|---|---|
-| `GET /health` | 無 | 存活狀態，以及是否已載入模型 |
-| `GET /health/ready` | 無 | 在已載入模型或已註冊的隨需載入模型、且使用中的 GPU 記憶體低於統一記憶體 95% 時回傳 200；否則回傳 503 |
-| `GET /version` | 無 | 已安裝的 Yunshu 版本 |
-| `GET /v1/models` | 有設定時需 token | 所服務的模型 |
-| `GET /metrics` | 有設定時需 token | Prometheus 指標 |
-
-`yunshu status` 會在命令列印出相同資訊。
-
-## 啟動並檢查伺服器
-
-```sh runnable
-yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
-yunshu status
-yunshu model list --url http://127.0.0.1:8000
-yunshu complete 'Hello' --max-tokens 32
+client = genai.Client(
+    api_key="local",
+    http_options={"base_url": "http://127.0.0.1:8000", "api_version": "v1beta"},
+)
+r = client.models.generate_content(model="mlx-community/Qwen3.5-9B-MLX-4bit", contents="Hello")
+print(r.text)
 ```
-
-讓 `serve` 留在自己的終端機。受保護的伺服器請在 `launch` 傳入 `--api-key` 或匯出 `YUNSHU_API_KEY`。啟動器只會對這台 Mac 的伺服器使用 `YUNSHU_AUTH_TOKEN`。含 `user:password@` 的 URL 會被拒絕；HTTPS、代理路徑前綴與 IPv6 則會保留。
-
-## Ollama 用戶端
 
 ```python
 from ollama import Client
 
 client = Client(host="http://127.0.0.1:8000")
-r = client.chat(model="local", messages=[{"role": "user", "content": "Hello"}])
+r = client.chat(model="mlx-community/Qwen3.5-9B-MLX-4bit", messages=[{"role": "user", "content": "Hello"}])
 print(r["message"]["content"])
 ```
 
-Ollama 指令列使用 `OLLAMA_HOST=http://127.0.0.1:8000`。請見 [Ollama](/docs/api/ollama)。
+Ollama 指令列讀取 `OLLAMA_HOST=http://127.0.0.1:8000`。更多內容見 [Gemini API](/docs/api/gemini) 和 [Ollama](/docs/api/ollama)。
 
-## 重試中斷的回覆
+## 確認伺服器正常
 
-`YUNSHU_ORPHAN_GRACE_SECONDS`（預設 120，`0` 立即取消）會短暫保留斷線的生成。完全相同的重試，不論是否串流，會重播已有 token 並接續同一個生成。兩個仍連線的請求各自獨立；明確取消或期限仍會立即停止。`YUNSHU_ORPHAN_MAX`（預設 2）限制保留生成數。狀態端點以 `orphans` 列出它們。
+```sh runnable
+yunshu status
+yunshu model list --url http://127.0.0.1:8000
+yunshu complete 'Hello' --max-tokens 32
+```
 
-## 相關文件
+| 位址 | 需要金鑰 | 告訴你 |
+|---|---|---|
+| `GET /health` | 否 | 伺服器在跑，以及有沒有載入模型 |
+| `GET /health/ready` | 否 | 能處理請求時回 `200`，否則 `503` |
+| `GET /version` | 否 | Yunshu 版本 |
+| `GET /v1/models` | 有設定時 | 可以指定的模型 |
+| `GET /metrics` | 有設定時 | Prometheus 指標 |
 
-- [傳輸方式](/docs/guides/transports)：WebSocket 與 Unix socket 存取。
-- [網路搜尋](/docs/guides/web-search)與 [Tavily 相容 API](/docs/guides/tavily)。
-- [Decisions](/docs/api/decisions)、[Evals](/docs/api/evals) 與 [Stored completions](/docs/api/stored-completions)（搭配一般 OpenAI SDK 使用 `store=True`）。
+## 連線中斷時
+
+用戶端在回覆途中斷線時，Yunshu 會再繼續生成 120 秒。原封不動重送同一個請求，就會先拿到已經產生的內容，再接上後面的。設 `YUNSHU_ORPHAN_GRACE_SECONDS=0` 則斷線立刻停止。取消請求一律立刻停止。
+
+## 下一步
+
+- [程式開發代理](/docs/guides/agents)
+- [驗證與 API 金鑰](/docs/guides/auth-and-keys)
+- [傳輸方式](/docs/guides/transports)

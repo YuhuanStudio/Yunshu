@@ -20,7 +20,11 @@ def main(argv=None) -> int:
     p.add_argument("--eps", type=float)
     p.add_argument("--top1-noise", type=float)
     p.add_argument("--decode-steps", type=int, default=0)
-    p.add_argument("--any-tokenizer", action="store_true", help="the model tokenizes the corpus differently from the manifest tokenizer")
+    p.add_argument(
+        "--any-tokenizer",
+        action="store_true",
+        help="the model tokenizes the corpus differently from the manifest tokenizer",
+    )
     a = p.parse_args(argv)
     manifest = corpus.load_manifest()
     from pathlib import Path

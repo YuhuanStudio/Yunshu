@@ -1,43 +1,30 @@
 # Long context with YaRN
 
-
-YaRN extends the rotary position range of a Qwen3.5-family checkpoint past its native window. Yunshu applies it
-with one load-time setting, `YUNSHU_YARN_FACTOR`. It is off by default.
+YaRN lets a Qwen3.5-family model read more text than its native window allows. It is one setting, read when the model loads, and it is off by default.
 
 ```bash
 YUNSHU_YARN_FACTOR=4 yunshu serve -m /path/to/Qwen3.8-27B
 ```
 
-## What the setting does
-
 | Factor | Effect |
 |---|---|
-| `1` (default) | The checkpoint's native rope. Nothing changes. |
-| `4` | The model is loaded with `rope_parameters` type `yarn`, factor 4, over the checkpoint's native window. On Qwen3.8-27B the context limit grows from 262144 to 1048576 tokens. |
+| `1` (default) | the checkpoint's native position encoding; nothing changes |
+| `4` | the window grows by 4 times; on Qwen3.8-27B from 262,144 to 1,048,576 tokens |
 
-The setting is read when the model loads. Change it, then restart the server before it takes effect. `yunshu config` shows the effective value and where it came from.
+Restart the server after a change. `yunshu config` shows the value and where it came from.
 
-With factor 4, every rotary module the model builds takes the scaling: the target attention and the MTP head. The
-fused MRoPE attention kernel is turned off for the scaled rope, and attention runs upstream's cos/sin path instead.
-The engine counts this fallback as `attn_prologue_scaled_rope`.
+## What it costs
 
-## Trade-offs
+YaRN changes the position arithmetic for every request, short ones too. Qwen documents a small quality loss on short text. That is why it is an option and not a default. How well a model recalls at long lengths is measured per model, and this page promises no figure.
 
-YaRN changes the position arithmetic at every length, including short prompts. Qwen documents a small quality loss
-on short text, and Yunshu runs the same arithmetic for every request. For that reason the default stays `1`, and
-YaRN is a quality option rather than a lossless optimization. Recall at long lengths is measured per model; this
-guide does not promise a recall figure for any checkpoint.
+Inside the engine, every rotary module of the model takes the scaling, including the target attention and the MTP draft head. The fused MRoPE attention kernel is switched off and attention runs the upstream cos/sin path (counted as `attn_prologue_scaled_rope`). The load fails if a module does not take the scaling.
 
-## Which checkpoints
+## Which checkpoints work
 
 - Supported: Qwen3.5-family vision-language checkpoints (model types `qwen3_5` and `qwen3_5_moe`).
-- Refused at load: other model families (the error names the model type), and text-only Qwen3.5 checkpoints.
+- Refused at load: other model families, and text-only Qwen3.5 checkpoints. The error names the model type.
 - Refused at load: a checkpoint that already declares a rope scaling. Unset the setting to serve it as declared.
 - Refused at load: a checkpoint without `rope_parameters` or `max_position_embeddings`.
+- Rejected at startup: a value below 1 or not finite.
 
-Any other value below 1, or a non-finite value, is rejected at startup.
-
-## Related
-
-- [INFERENCE.md](../../frontend/docs/internals/overview.mdx) lists the other lossy and lossless options next to this one.
-- [KV_CACHE_MATRIX.md](../../frontend/docs/internals/prefix-cache.mdx) covers the KV precision options, which are a separate setting.
+See also: [speed and memory options](../../frontend/docs/internals/overview.mdx) and [KV cache options](../../frontend/docs/internals/prefix-cache.mdx).

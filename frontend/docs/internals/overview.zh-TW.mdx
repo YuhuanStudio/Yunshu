@@ -1,90 +1,79 @@
 ---
-title: 雲樞如何運作
-description: 引擎內部地圖：服務模型、請求路徑、前綴快取、推測解碼、預填與記憶體，每個部分都連到專屬頁面。
+title: Yunshu 的運作原理
+description: 一張地圖：請求怎麼變成回覆，每個機制各有一頁說明。
 ---
 
-這些頁面說明雲樞的內部運作，寫給閱讀或修改程式碼的人，以及想精確知道某個設定做了什麼的人。內容只陳述程式碼實際的行為。套件結構請見[架構](/docs/developers/architecture)；可調整的行為請見[設定](/docs/guides/configuration)。
+這一組頁面說明從你送出請求到收到回覆之間發生了什麼事。如果你想改程式，或想知道某個設定實際做了什麼，就從這裡讀起。你需要懂 Python，不需要懂 MLX。
 
-## 它做什麼
+## 先認識五個詞
 
-雲樞是單一行程：在 Apple Silicon 上，一個 FastAPI 閘道架在以 MLX 為基礎的引擎前面。請求經過中介層與路由器，由 `ModelManager` 派送到對應模型的引擎，最後變成 token，再由閘道轉成該 API 方言的回應或串流。三個想法決定了其餘的設計：
+- **MLX** 是 Apple 的陣列函式庫，負責在 Mac 的 GPU 上跑模型。
+- **token** 是模型讀寫的單位，通常是一個詞或詞的一部分。
+- **預填**（prefill）是模型讀你的提示詞。**解碼**（decode）是模型一步一步寫出回覆。
+- **KV 快取**是模型對讀過內容的記憶。重複使用它，同一段文字就不用讀兩次。
 
-- **一條服務路徑。** 每個模型（`Engine`），包括純文字 checkpoint，都經由 `mlx-vlm` 載入，並由 batch runner 服務（`batch_runner.py`，由 `runner_build.build_batch_runner` 建立，並承載 round driver `round_driver/`）。每個請求是一個 row，走打包的 Qwen3.5 層、Qwen4 層、dense 層或通用層。
-- **單一 MLX 執行緒。** 所有 GPU 工作都在擁有 Metal stream 的單一 worker 執行器上執行，事件迴圈不會碰 MLX 陣列。
-- **一條品質規則。** 快取、推測或核心的改動，只有在 `yunshu-verify quality` 對 fp32 參考顯示沒有損失時才會發布。部分路徑同時逐位元一致（提示檢查點命中與未命中、推測開與關），對應頁面會寫明。
-
-## 為什麼這樣設計
-
-雲樞是單節點引擎，因此針對單一機器最佳化首 token 時間、解碼速度與前綴重用，而不是多租戶吞吐量。最佳化預設維持無損；有損的（例如 int8 KV）是明確的使用者選項。自訂 Metal kernel 只有在相同 checkpoint 的對照顯示端到端確實有收益、且輸出相同或在容差內時才會採用。
+## 一個請求走過的路
 
 ```mermaid
 flowchart TD
-  C["Client"] --> M["Middleware"]
-  M --> R["Router"]
-  R --> D["ModelManager dispatch"]
-  D --> V["batch runner"]
-  V --> T["One MLX thread"]
-  T --> S["Detokenize, stop, SSE"]
-  S --> C
+  C["用戶端"] --> G["閘道（FastAPI）"]
+  G --> M["ModelManager：找到或載入模型"]
+  M --> E["Engine：提示詞、約束、停止字串"]
+  E --> R["Round driver：預填與解碼"]
+  R --> T["單一 MLX 執行緒"]
+  T --> E
+  E --> G
+  G --> C
 ```
 
-上圖標出每個內部頁面位於請求路徑的哪個位置。
+引擎是一個行程，閘道是它對外的 HTTP 入口。所有模型的 GPU 工作都在同一個執行緒上執行，所以不會有兩個模型同時用 GPU。
 
-## 保證（一致性規則）
+每個文字與視覺模型的服務方式都一樣：每個請求在 round driver 裡是一個 **row**，一步可以同時解碼很多個 row。
 
-| 規則 | 頁面 |
-|---|---|
-| 命中已儲存的提示檢查點時，結果與冷預填相同。預設下一回合還會重用回覆的解碼快取，數值可能與冷重算不同 | [前綴快取](/docs/internals/prefix-cache) |
-| 開啟推測解碼的 greedy 輸出與關閉時相同 | [推測解碼](/docs/internals/speculative-decoding) |
-| 在 Qwen3.5 家族上，提示分段大小不會改變輸出 | [預填與預演](/docs/internals/prefill-and-rehearsal) |
+網頁主控台是另一個行程。它不載入 MLX，引擎重新啟動時它照常運作。
 
-## 設定
+## 程式在哪裡
 
-| 設定 | 預設 | 作用 |
-|---|---|---|
-| `YUNSHU_DRAFT` | 未設定 | 覆寫 Qwen3.5 系列使用的推測 drafter |
-| `YUNSHU_APC_MEMORY_GB` | 依剩餘記憶體推算 | 前綴快取的 RAM 預算；`0` 表示停用 |
+- `python/yunshu_gateway/` 是 HTTP、WebSocket 與 MCP 的入口。
+- `python/yunshu_engine/` 負責跑模型。
+- `python/yunshu_console/` 是主控台行程。
 
-所有設定都登錄在 `python/yunshu_engine/settings.py`；`yunshu config` 會列出實際生效的值與來源。
+所有 `YUNSHU_*` 設定都宣告在 `python/yunshu_engine/settings.py`。`yunshu config` 會列出目前生效的值，以及每個值的來源。
 
-## 限制
+## 所有機制都遵守的原則
 
-雲樞沒有多節點模式，也不以多租戶吞吐量為目標。推測解碼在 round driver 上執行，因此並行 row 也會一起做草稿。
+Yunshu 只在一台 Mac 上執行，沒有多機模式。
 
-## 如何驗證
+會改變模型回答內容的設定（例如 8 位元的 KV）預設關閉，要你自己打開。加速技術預設開啟。它們不保證每個 token 都相同：兩次執行的捨入結果可能不同。
 
-執行 `yunshu config` 查看生效的設定，並閱讀[驗證](/docs/developers/verification)了解檢查各項一致性規則的 `yunshu-verify ab` 工具。
-
-## 頁面
+## 各頁說明
 
 <Cards>
-  <Card title="請求生命週期" href="/docs/internals/request-lifecycle">
-    閘道、中介層、路由器、引擎派送、runner、MLX 執行緒與回傳串流。
+  <Card title="請求的生命週期" href="/docs/internals/request-lifecycle">
+    一個請求從連線進來到最後一個位元組。
   </Card>
   <Card title="前綴快取" href="/docs/internals/prefix-cache">
-    精確 checkpoint、64 對齊切點、媒體 key、RAM 與 SSD 層。
+    長對話怎麼做到不用重讀。
   </Card>
   <Card title="推測解碼" href="/docs/internals/speculative-decoding">
-    DFlash2 與 MTP 草稿、batch-invariant 驗證 kernel 與 round driver 的打包 row。
+    一次猜好幾個 token，再一起檢查。
   </Card>
-  <Card title="預填與預演" href="/docs/internals/prefill-and-rehearsal">
-    Split-invariant 預填與下一輪預演。
+  <Card title="預填與回覆重用" href="/docs/internals/prefill-and-rehearsal">
+    提示詞怎麼被讀進去，寫完的回覆又怎麼處理。
   </Card>
   <Card title="記憶體" href="/docs/internals/memory">
-    記憶體用在哪裡，以及閒置記憶體如何歸還。
+    記憶體被誰佔用，不夠時會怎樣。
   </Card>
   <Card title="受限解碼" href="/docs/internals/constrained-decoding">
-    解碼時強制 JSON schema、regex 與文法。
+    讓輸出符合 schema 或樣式。
   </Card>
   <Card title="工具呼叫解析" href="/docs/internals/tool-call-parsing">
-    模型輸出如何變成工具呼叫。
+    把模型寫的文字變成結構化的工具呼叫。
   </Card>
   <Card title="主控台行程" href="/docs/internals/console-process">
-    網頁主控台背後獨立的輕量行程。
+    網頁主控台背後的獨立行程。
   </Card>
-  <Card title="程式碼執行沙盒" href="/docs/internals/code-execution-sandbox">
-    伺服器端程式碼執行如何隔離。
+  <Card title="程式執行沙盒" href="/docs/internals/code-execution-sandbox">
+    安全地執行模型寫的程式。
   </Card>
 </Cards>
-
-較早的詳細測量與實作筆記保留在[參考快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/INFERENCE_2026-12-31.md)。目前行為請以本頁的設定和指令為準。

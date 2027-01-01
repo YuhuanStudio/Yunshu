@@ -1,187 +1,138 @@
 # Releasing Yunshu
 
-Versions go up in small steps. A patch (`0.1.1`, `0.1.2`) carries fixes and improvements. A minor
-(`0.2.0`) marks a real capability jump. Nothing is published except by the steps below, run by a
-maintainer.
+For maintainers. Pushing a version tag publishes to PyPI without a further question, so run the checks first.
 
-## One-time setup (maintainer)
+Versions go up in small steps. A patch (`0.2.1`) carries fixes and improvements. A minor (`0.3.0`) marks a real
+capability jump. Every push of `main` is followed by a release:
 
-1. **PyPI trusted publishing.** On pypi.org, add a trusted publisher for project `yunshu`:
-   - owner `YuhuanStudio`, repository `Yunshu`
-   - workflow `release.yml`, environment `pypi`
+- **Dev release** (`vX.Y.Z.devN`): the pushes between patch releases. Published to PyPI as a pre-release.
+- **Patch or minor release** (`vX.Y.Z`): the full checks below.
 
-   No API token is stored anywhere.
-2. **GitHub environment.** Create an environment named `pypi` under the repository settings, with no
-   required reviewers: a pushed tag publishes without a manual approval step (trusted publishing
-   needs the environment name only).
+## One-time setup
 
-## Cut a release
+1. On pypi.org, add a trusted publisher for the project `yunshu`: owner `YuhuanStudio`, repository `Yunshu`,
+   workflow `release.yml`, environment `pypi`. No API token is stored.
+2. In the repository settings, create an environment named `pypi` with no required reviewers.
 
-Between releases `main` carries the next version as a PEP 440 development version (`0.1.6.dev0`), so a wheel
-built from `main` never claims an unreleased number. Prepare the release version in `pyproject.toml` (drop the
-`.devN` suffix) and the dated CHANGELOG entry, then commit them; after the tag, set `main` to the next `.dev0`.
-All verification must refer to that final commit; changes afterward need another check.
+## Before any release
 
-Every push to `main` is a release:
-
-- **Dev release** (`vX.Y.Z.devN`, every push between patch releases): bump `.devN` in `pyproject.toml`
-  and `uv.lock`, run ci-local only, tag, push. PyPI publishes a pre-release (`pip install --pre`), the
-  GitHub release is a prerelease built from `[Unreleased]`. No gate, M3 sweep or agentcompat.
-- **Patch release** (`vX.Y.Z`, about every 2-3 days): the full, optimized check below.
-
-Before a patch or minor release, freeze on one commit and check these first:
-
-- the console passes `pnpm exec yunui audit --strict` (the release workflow runs it) and its browser tests;
-- `pnpm audit --prod` in `frontend/` and a query of `uv.lock` against OSV find nothing that reaches us, or each finding
-  has a written reason;
-- the CHANGELOG entry carries the version and the real date, and the README and guides say what this version does.
+Set the shared folders for the tools. The checks run models, so they need a Mac with a lot of memory.
 
 ```bash
-# Dev release
-scripts/dev/release_check main --dev --label-prefix dev020
+export GPUQ_DIR="$HOME/.cache/yunshu/gpuq"
+export YV_BUILD_ROOT="$HOME/yunshu-ci/build"
+```
+
+`release_check` also needs the model paths of the [release gate](frontend/docs/developers/release-gate.mdx) and, for the
+second-Mac sweep, `git config yunshu.m3-host user@address`.
+
+Check that no commit carries a private address:
+
+```bash
+git log origin/main..main --format='%ae' | sort -u
+```
+
+## Dev release
+
+1. Set the next `.devN` version in `pyproject.toml`, update `uv.lock` and commit. `CHANGELOG.md` must have an
+   `## [Unreleased]` section.
+2. Check, tag and push:
+
+```bash
+scripts/dev/release_check main --dev --label-prefix dev021
 git tag -a v0.2.1.dev1 -m "Yunshu 0.2.1.dev1"
 git push origin main v0.2.1.dev1
-
-# Patch or minor release: CI first, then gate + M3 sweep + agent compatibility (+ agentbench at -3,
-# informational). Checks that passed on an earlier commit with the same runtime code (only
-# docs/, tests/, .github/ or *.md changed since) are reused, not rerun.
-scripts/dev/release_check <sha> --dry-run                       # preview only: no CI, no GPU jobs
-scripts/dev/release_check <sha> --label-prefix release020
-
-# Only after ci-local, gate, m3sweep and agentcompat PASS: push main and wait for CI on GitHub to be green.
-git push origin main
-# Then tag the same commit. Pushing the tag publishes to PyPI without a further question.
-git tag -a v0.2.0 -m "Yunshu 0.2.0" <sha>
-git push origin v0.2.0
 ```
 
-Run the gate from the checkout of the commit being pushed. Never run `gate.sh`
-directly: `yunshu-verify gate` submits through gpuq and preserves successful stage evidence.
-`release_check` keeps its evidence, keyed by commit, under `$YV_BUILD_ROOT/release-check/`, pins a clean tree and
-prints the pending agentbench collect command; collect it later and record its quality and regression verdict even
-though it does not block the release. CPU-only workers use `--dry-run` exclusively.
-Browser tests are not part of `release_check`: run them on the frozen commit, or rely on the CI run after the push.
+`--dev` runs only `scripts/dev/ci-local`. The release workflow makes a GitHub pre-release from `[Unreleased]`.
 
-The release workflow then does the following:
+## Patch or minor release
 
-1. Checks that the tag matches `pyproject.toml` and that `CHANGELOG.md` has an entry for the tagged version.
-2. Runs ruff, mypy, console type checks/tests/build and the unit tests on an Apple Silicon runner.
-3. Builds the sdist and wheel, runs `twine check`, and installs the wheel into a clean tool env.
-4. Publishes to PyPI through the `pypi` environment (trusted publishing, no approval step).
-5. Opens a **draft** GitHub release with the changelog section as its notes. Review the draft and
-   publish it. Publishing the release also runs the macOS unit-test job in `ci.yml`.
-
-Before the tag is pushed, check that the commit has no private address or note in it:
-`git log origin/main..main --format='%ae' | sort -u` shows only the project's noreply address.
-
-If something fails before step 4, nothing was published. Delete the tag, fix the problem, and tag
-again:
+1. Drop the `.devN` suffix in `pyproject.toml`, date the `CHANGELOG.md` section with the version and commit.
+2. Go through the [release checklist](frontend/docs/developers/release-readiness.mdx).
+3. Check that exact commit. All later results refer to it, so any change means checking again.
 
 ```bash
-git push --delete origin v0.2.0 && git tag -d v0.2.0
+scripts/dev/release_check <sha> --dry-run
+scripts/dev/release_check <sha> --label-prefix release021
 ```
 
-A version that reached PyPI cannot be re-uploaded. Fix forward with the next patch version.
+`release_check` runs `ci-local`, then the release gate, the second-Mac sweep and the agent compatibility check. All of
+these must pass. It also submits the agent benchmark, which does not block. It prints the command that collects that
+result; run it later and write the result down. A GPU check that already passed on a commit differing only in `docs/`,
+`tests/`, `.github/` or Markdown files is reused. `--no-reuse` turns that off.
 
-## What the published package requires
+4. Push `main`, wait for CI to be green, then tag the same commit and push the tag:
 
-mlx is the official PyPI release, exact in `pyproject.toml` (macOS 15 or newer: it ships no macOS 14 wheel). Before the
-build, `scripts/release/release_metadata.py pin` makes mlx-vlm, mlx-lm and mlx-audio exact (`==` their `uv.lock`
-versions) too. After the build `release.yml` installs the wheel from a fresh resolve into an empty venv, compares the
-installed MLX stack with `uv.lock` (`release_metadata.py verify`, fail closed) and serves a tiny model from that venv
-(`install_smoke.py`).
+```bash
+git push origin main
+git tag -a v0.2.1 -m "Yunshu 0.2.1" <sha>
+git push origin v0.2.1
+```
+
+5. Set `main` to the next `.dev0` version.
+
+## What the release workflow does
+
+`.github/workflows/release.yml` runs when the tag arrives:
+
+1. Checks that the tag matches `pyproject.toml` and that `CHANGELOG.md` has a section for it.
+2. Runs lint, types, the unit tests and the console checks on an Apple Silicon runner.
+3. Pins `mlx-lm`, `mlx-vlm` and `mlx-audio` to the versions in `uv.lock`, then builds the packages.
+4. Installs the wheel into an empty environment, checks each extra and the installed versions, and serves a tiny model.
+5. Publishes to PyPI.
+6. Creates the GitHub release: a pre-release for a dev tag, a draft for any other.
+
+If it fails before publishing, nothing was published. Delete the tag, fix the problem and tag again:
+
+```bash
+git push --delete origin v0.2.1 && git tag -d v0.2.1
+```
+
+A version that reached PyPI cannot be uploaded again. Fix it with the next version. A run that was cut off can be started
+again from the Actions tab with the existing tag.
 
 ## After the release
 
-- Check that the published package installs: `uv tool install --python 3.13 "yunshu[vision]"` with an empty HOME,
-  then `yunshu --version` and `yunshu doctor`.
-- Publish the draft GitHub release after reading it (it starts the macOS unit-test matrix).
-- Update the Homebrew formula in the shared tap: the `sha256` of the sdist PyPI now serves, then
-  copy `packaging/homebrew/yunshu.rb` to `Formula/yunshu.rb` in
-  [YuhuanStudio/homebrew-tap](https://github.com/YuhuanStudio/homebrew-tap)
-  ([steps](packaging/homebrew/README.md)).
+1. Install the published package with an empty home folder: `uv tool install --python 3.13 "yunshu[vision]"`, then
+   `yunshu --version` and `yunshu doctor`.
+2. Read the draft GitHub release and publish it. Publishing also starts the macOS unit tests.
+3. Update the Homebrew formula as [packaging/homebrew](packaging/homebrew/README.md) describes.
 
+## Start the next cycle
 
-## Start the next cycle: sync dependencies and upstream
+Bring dependencies and upstream code up to date before new work, and merge that on its own so that a later regression
+can be traced to it.
 
-Right after a release, before new feature work, the next version starts from current upstream:
+1. Run `uv lock --upgrade`, then `just lint` and `just test-unit`.
+2. Run the [quality check](frontend/docs/developers/verification.mdx). A new MLX can change numbers.
+3. Run `just vendor-check` and review everything that changed
+   ([how](frontend/docs/developers/upstream-tracking.mdx)).
+4. Record speed before and after in `docs/reports/PERF_TREND.md`.
 
-1. **Dependencies.** `uv lock --upgrade` (MLX, mlx-lm, mlx-vlm, transformers, llguidance and the rest), then
-   `just test && just lint`. MLX releases can change numerics: re-check speculative output equals plain output on
-   the 27B, the paired accuracy set agrees within one question, and decode / TTFT on the standard cells did not
-   regress. Record the before / after in `docs/reports/PERF_TREND.md`.
-2. **Vendored and patched code.** Pull every reference clone and run `just vendor-check`: each vendored kernel,
-   ported file and upstream monkeypatch in `vendor.json` whose upstream source changed is reviewed, re-synced or
-   re-justified. Drop local patches that upstream now makes unnecessary.
-3. **Upstream changes worth taking.** Read the release notes / merged PRs since the last sync of MLX, mlx-lm,
-   mlx-vlm and the engines we compare with or learn from. List bug fixes that affect us, new kernels or features,
-   and new ideas, with links, as backlog items for the cycle.
-4. Land the sync as its own merge with the measurements above, so later regressions can be bisected to it.
+## Release notes
 
+Write into `## [Unreleased]` as changes land. Start with a paragraph on what users gain, then these headings in this
+order. `tests/unit/test_public_docs.py` checks them.
 
-## Release notes contract
+1. `### Upgrade notes / breaking changes`: what users must change.
+2. `### Highlights`: three to six short points, user benefit first.
+3. `### Performance`: a table of machine, model, workload and before and after, with a link to the source.
+4. `### Added`
+5. `### Changed`
+6. `### Fixed`
+7. `### Security`
 
-Keep the next draft under `[Unreleased]` until a maintainer cuts the release.
-Use this order (including headings with no changes):
+End with a link that compares the previous version. Every number names its machine and model, and slower cases are listed
+too. Preview the notes before tagging:
 
-1. One paragraph explaining what users gain and which package contains it.
-2. `### Upgrade notes / breaking changes`: commands or configuration users must
-   change, changed defaults, errors, cache invalidation and removed settings.
-3. `### Highlights`: 3–6 short bullets, user benefit first; link every measured
-   number to a dated benchmark and identify its workload.
-4. `### Performance`: machine, checkpoint, metric/workload, before → after,
-   source link. Separate cold, repeated and follow-up TTFT from decode speed.
-5. `### Added`, `### Changed`, `### Fixed`, `### Security`: one or two lines per
-   item in user language. Use public setting names where users need them.
-6. A compare footer from the previous version to the new version (main for drafts).
-
-This combines curated highlights used by vLLM and mlx-lm, concise user-facing
-changes used by Ollama, and upgrade instructions used by SGLang. Their formats
-vary; Yunshu's template is a local convention, not a claim that every project
-uses identical headings. Avoid implementation nicknames and unshipped claims.
-
-### Notes review checklist
-
-- [ ] Review `git log <previous-tag>..main`; distinguish landed changes from branches.
-- [ ] Reconcile numbers with `docs/reports/PERF_TREND.md` and link `docs/BENCHMARKS.md`.
-- [ ] State machine, checkpoint, modes, sample/repetition count and correctness limits.
-- [ ] Include workload regressions; never add gains across separate experiments.
-- [ ] Resolve every TODO before a release; a draft keeps the `.devN` package version.
-- [ ] Explain migration actions, dependency floors and deprecations explicitly.
-- [ ] Run public-doc tests and inspect rendered notes for the intended release:
-
-  ```bash
-  uv run pytest tests/unit/test_public_docs.py tests/unit/test_release_notes.py -q
-  uv run python scripts/release/notes.py 0.2.0 --output /path/to/review-notes.md
-  ```
-
-- [ ] Inspect the draft's install commands and comparison before publishing.
-  `scripts/release/notes.py` adds pinned pip/uv commands, Homebrew instructions
-  (with tap-delay caveat), and the previous-version comparison automatically.
-- [ ] Treat historical note rewrites as editorial proposals: preserve published
-  behavior, dates and measurement caveats, and review their diff separately.
+```bash
+uv run python scripts/release/notes.py 0.2.1 --output notes.md
+```
 
 ## Compatibility and deprecation policy
 
-Pre-1.0 does not make silent breakage acceptable. A user-facing removal or changed
-API/default needs an upgrade note naming its replacement and effect. Prefer a
-warning and at least one published release of overlap for stable settings and CLI
-options; if security or correctness requires immediate removal, explain why.
-Experimental settings may be retired after their recorded decision, but still
-list user-visible removals. Python internals are not a stable embedding API.
-Security fixes target main and the latest release, as described in SECURITY.md.
-
-## Verify the exact release candidate
-
-Run `nice -n 15 scripts/dev/ci-local <candidate-sha>` before tagging to catch
-clean-install and sandbox/path-dependent failures. Use committed SHAs for `yunshu-verify ab`
-arms; the base and candidate must differ.
-Read every completed job's exit status and final evidence record. Resume a failed
-stage after fixing infrastructure instead of rerunning already passed stages.
-
-On the shared GPU queue, priorities are non-positive: designated snapshot/sync
-jobs use 0, other work -1 (>=80 GB: -2). `--gate` admits a gate ahead of the same
-priority's backlog. Timing cells require quiet admission; correctness cells do not.
-A CPU-only documentation candidate can use `yunshu-verify preflight --base <parent> --cand <commit>`; it does not
-certify engine output or performance. See [Contributing](CONTRIBUTING.md) and
-[verification](docs/guides/VERIFICATION.md) for the development checks.
+Being before 1.0 does not excuse breaking things silently. Removing something a user relies on, or changing an API or a
+default, needs an upgrade note that names the replacement. Stable settings and command options should warn for at least
+one published release first, unless security or correctness requires removing them at once. Experimental settings may be
+retired once decided. Python internals are not a stable API. Security fixes go to `main` and the latest release.

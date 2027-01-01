@@ -1,38 +1,185 @@
 ---
 title: Remote MCP servers
-description: Connect Yunshu to tool servers that need a sign-in, and let a model use them.
+description: Connect Yunshu to tool services on the internet, sign in once, and let your model use their tools.
 ---
+
+An MCP server is a service that offers tools to a model, for example reading your documents or making a picture. Here you connect Yunshu to one, sign in once, and use its tools in the console or from your own program. MCP stands for Model Context Protocol, the shared format those services speak.
+
+## Connect a server
+
+Replace the name and address with those of your service.
 
 ```bash
 yunshu mcp add design https://mcp.example.com/mcp
-yunshu mcp login design      # opens the browser and shows the link
+yunshu mcp login design
 yunshu mcp status
-yunshu mcp logout design
 ```
 
-Yunshu finds the sign-in page, keeps the token in `~/.yunshu/mcp/` (readable by you only) and renews it. A running server picks up the change within seconds. The server never opens a browser itself: until you sign in, its status says `auth_required` and names the command.
+The second command opens the browser. The third shows `design  connected` and how many tools the server offers. Yunshu keeps the sign-in in `~/.yunshu/mcp/`, readable only by you, and renews it. A running server notices within seconds. The server never opens a browser on its own.
 
-In the console, **Settings → MCP** does the same: add, sign in, choose which tools may run without asking.
+## Do the same in the console
 
-## Signing in from another machine
+1. Open **Settings → MCP** and press **Add server**.
+2. Enter a name and the address, then press **Save**.
+3. Press **Sign in**, then **Open the sign-in page**.
+4. Open **Tools and permission** in the server's menu. **Offer to the model** decides what the model can see. **Run without asking** decides what runs without your approval.
 
-The link opens on any device. Over SSH, or where nobody can answer a question, use:
+## Sign in from another machine
+
+The sign-in link works on any device. When you work over SSH, or a script runs the command and nobody can answer a question, split the sign-in in two.
 
 ```bash
 yunshu mcp login design --link
 pbpaste | yunshu mcp login design --finish
 ```
 
-After you agree, the browser lands on a `127.0.0.1` address that does not load there. Copy that address and give it to the second command within ten minutes.
+After you allow access, the browser ends on a `127.0.0.1` page that does not load. That is expected. Copy its whole address, then run the second command within ten minutes.
 
-## Use it in a request
+## Which tools run without asking
 
-| API | Field |
+Two lists in the server's entry control this. `allowed_tools` is what the model can see, and leaving it out offers everything. `auto_approve` is what may run without asking, and it is empty unless you fill it. What happens to the other tools depends on how you call:
+
+| Where you ask | A tool outside `auto_approve` |
 |---|---|
-| Responses | `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]` |
-| Messages | `"mcp_servers":[{"type":"url","name":"design"}]` |
-| Chat Completions | `"mcp_servers":["design"]` |
+| Console chat, naming the server with `@` | Asks you to **Allow** or **Deny** |
+| Console chat, server switched on, API format Chat Completions or Anthropic Messages | Not offered to the model |
+| Console chat, server switched on, API format Responses | Asks you |
+| `/v1/responses` with `"require_approval": "never"` | Returns an approval request |
+| `/v1/chat/completions`, `/v1/messages` | Not offered, and the answer says so |
 
-This needs an admin key, or the Mac itself when no key is set. Responses asks before a tool runs unless the tool is in the server's `auto_approve` list; Chat Completions and Messages offer only the tools on that list. In chat, switch a server on for the conversation.
+On `/v1/responses`, leaving out `require_approval` means every tool asks, including those on your list. A request can never widen your list.
 
-What you let a model send to a remote server leaves this Mac, and may cost money on your account there. More in [MCP](/docs/api/mcp).
+Using these servers needs an admin key once your server has a token or API keys. Without any, only this Mac can use them.
+
+## Example: make pictures and videos
+
+This walks through one remote server from start to finish: Kling AI, which makes pictures and videos. It is only an example. Any server that follows the MCP specification is set up the same way.
+
+<Callout type="warn">Your prompts go to that service. Each picture or video uses credits of your own account there.</Callout>
+
+### 1. Add the server and sign in
+
+Use `https://kling.ai/mcp/plugin`, or `https://klingai.com/mcp/plugin` if your account is on the China Mainland site. The two sites have separate accounts.
+
+```bash
+yunshu mcp add kling https://kling.ai/mcp/plugin
+yunshu mcp login kling      # opens the browser
+yunshu mcp status           # shows "kling  connected" and the number of tools
+```
+
+If the browser is on another device, use these two commands in place of `yunshu mcp login kling`.
+
+```bash
+yunshu mcp login kling --link
+pbpaste | yunshu mcp login kling --finish
+```
+
+### 2. Choose the tools
+
+Open `~/.yunshu/mcp.json` and complete the entry. You can set the first two lists in **Tools and permission** instead. Check the tool names there, because the service decides them.
+
+```json
+{
+  "mcpServers": {
+    "kling": {
+      "url": "https://kling.ai/mcp/plugin",
+      "allowed_tools": ["who_am_i", "text_to_image", "text_to_video", "query_tasks"],
+      "auto_approve": ["who_am_i", "query_tasks"],
+      "min_interval_s": {"query_tasks": 15}
+    }
+  }
+}
+```
+
+With this entry the model can look up the account and check on a job by itself. Making a picture or a video asks you first. `min_interval_s` spaces out the status checks to one every 15 seconds at least.
+
+### 3. Use it in the console chat
+
+1. Open a chat and type `@`. Pick `kling`.
+2. Write what you want, for example: make a picture of a small wooden robot watering a plant, then give me its address.
+3. When the model wants to make the picture, press **Allow**.
+
+Naming the server with `@` makes that message use the Responses format, which can ask you. The **MCP servers** button in the message box also switches a server on. With that button, set **API format** to Responses, or the tools that need approval are left out.
+
+If your server uses API keys, put an admin key into **Settings → Engine connection → Access token** first.
+
+### 4. Use it through the Responses API
+
+Send `require_approval: "never"` so that your `auto_approve` tools run by themselves. If your server has a token or keys, add `-H "Authorization: Bearer $YUNSHU_API_KEY"` with an admin key. The same applies to the requests below.
+
+```bash
+curl -s http://127.0.0.1:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "input": "Make one picture of a small wooden robot watering a plant, 1k, 1:1. Give me its address when it is finished.",
+    "tools": [{"type": "mcp", "server_label": "kling", "require_approval": "never"}]
+  }'
+```
+
+When the model wants to make the picture, the reply contains an item of type `mcp_approval_request` with an `id` such as `mcpr_...`. Nothing has been sent or charged yet. Approve it with the reply's `id` and that item's `id`.
+
+```bash
+curl -s http://127.0.0.1:8000/v1/responses \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "previous_response_id": "resp_...",
+    "input": [{"type": "mcp_approval_response", "approval_request_id": "mcpr_...", "approve": true}],
+    "tools": [{"type": "mcp", "server_label": "kling", "require_approval": "never"}]
+  }'
+```
+
+The same `tools` must be sent again. Send `"approve": false` to refuse.
+
+### 5. Or let it run unattended with Chat Completions or Messages
+
+These two APIs cannot ask you. The model only gets the tools on `auto_approve`, so with the entry above it can not make anything. Put the two making tools on the list, knowing that the model can then spend credits without asking.
+
+```json
+"auto_approve": ["who_am_i", "query_tasks", "text_to_image", "text_to_video"]
+```
+
+```bash
+curl -s http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "mcp_servers": ["kling"],
+    "messages": [{"role": "user", "content": "Make one picture of a small wooden robot watering a plant, 1k, 1:1. Give me its address when it is finished."}]
+  }'
+```
+
+Or with the Anthropic SDK, streamed:
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(base_url="http://127.0.0.1:8000", api_key="local")
+with client.messages.stream(
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
+    max_tokens=6000,
+    messages=[{"role": "user", "content": "Make a 3 second video: a wooden robot waters a plant."}],
+    extra_body={"mcp_servers": [{"type": "url", "name": "kling"}]},
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+### What you get
+
+The model reads the account's options, starts the job and gets a job number back. Yunshu waits between status checks and hands the model the answer when the state changes, for up to four minutes per check. The reply ends with the address of the result. If the job is still running, ask again later in the same conversation.
+
+The server's full answers are in `x_yunshu.mcp` on Chat Completions, in `mcp_call` items on Responses and in `mcp_tool_result` blocks on Messages. Addresses belong to the service and may expire, so download what you want to keep. A picture from such a request:
+
+![A small wooden robot waters a plant](../images/kling-robot.jpg)
+
+## Sign out, remove, and stay safe
+
+`yunshu mcp logout design` signs you out and `yunshu mcp remove design` removes the server. What the model sends to a remote server leaves this Mac and may cost money on your account there. A server that already uses a fixed `Authorization` header does not need a sign-in.
+
+## Next
+
+- [MCP reference](/docs/api/mcp): every setting of a server entry
+- [Authentication and API keys](/docs/guides/auth-and-keys)
+- [Coding agents](/docs/guides/agents)

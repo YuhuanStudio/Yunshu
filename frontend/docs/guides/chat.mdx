@@ -1,45 +1,108 @@
 ---
 title: Chat
-description: Talk with a model in the browser, give it files and tools, and point at what to use with @.
+description: Talk with a model in your browser, give it files and tools, and keep your conversations.
 ---
 
-Open `http://127.0.0.1:8100/console/`. The console opens on the chat. Pick a model below the message box, write, press `Enter`.
+The chat is where you talk with a model on your Mac. You can hand it files, let it search the web or draw, and return to any conversation later.
 
-## Give it something to work with
+Open `http://127.0.0.1:8100/console/`. The console opens on the chat. Pick a model under the message box, write, and press `Enter`. If the model is not in memory yet, press **Load** first.
 
-- **Files**: drop or paste pictures, documents and text files, or use the add button.
-- **Web search**: the switch below the box. The reply cites the pages it used.
-- **Thinking**: shown apart from the reply.
+The answer appears as it is written. A model that thinks first shows its thinking apart from the answer.
 
-## `@` names what to use
+## Attach files
 
-Type `@` in the message box and pick:
+Use the add button under the box, or drop or paste files into it.
 
-| What | Examples |
+| Kind | Formats | Largest |
+|---|---|---|
+| Pictures | PNG, JPEG, WebP | 8 MB |
+| Documents | PDF, TXT, MD, CSV, JSON | 20 MB |
+| Sound and video | what your browser plays | 25 MB |
+
+One message takes up to eight files. Pictures need a model that sees.
+
+A model that cannot hear gets a recording as written words. You can correct them before you send. From a video, a model that cannot take video gets up to eight still pictures and the words.
+
+## Give the model tools
+
+**Add files and tools** under the box holds the switches:
+
+- **Web search** searches before answering and lists the pages it used. It is on unless you turn it off.
+- **Web fetch** lets the model read a page you point it to. It is not offered in a chat that holds pictures.
+- **Code interpreter** lets the model run code in a sandbox. The engine has to allow it with [`YUNSHU_CODE_EXECUTION=1`](/docs/guides/code-execution).
+- **Image generation** lets the model draw with your [picture model](/docs/guides/pictures).
+- **Connectors** are the tool servers you added in [Settings → MCP](/docs/guides/remote-mcp). A tool that asks first waits for **Allow** or **Deny**.
+
+The model has to be able to call tools. If it cannot, the switch says so.
+
+## Name one with @
+
+Type `@` to name what this one message should use.
+
+| What you can name | What happens |
 |---|---|
-| A tool | image generation, edit picture, web search, read a page, run code, read aloud, transcribe |
-| A connector | an MCP server you added |
-| A coding agent | the message goes to an agent session in your project |
-| A skill | written instructions for a kind of task |
-| A note | one of your notes |
-| A file | one already in the chat |
+| A tool | Image generation, Edit picture, Web search, Read a page, Run code, Read aloud or Transcribe. |
+| A connector | The model may use that server's tools. |
+| A coding agent | The message goes to an [agent session](/docs/guides/console-agent) in your project. |
+| A skill | Its written instructions go with the message. |
+| A note | The note goes with the message. |
+| A file in this chat | The file goes with the message again. |
 
-A tool that cannot work now says why: no picture model installed, the chat model cannot call tools, code execution is off (`YUNSHU_CODE_EXECUTION=1` turns it on).
+Something that cannot work now says why. For a coding agent, choose a project folder under the box first.
 
-## Work with a reply
+You write skills in **Settings → Skills**, and they are used when you name them. A `[[note title]]` in a message also sends that note along.
 
-Edit a message and send it again, regenerate and switch between versions, branch a new chat from a message, translate a reply, have it read aloud, or keep it as a note.
+## Change how it answers
 
-The chat's tools hold saved prompts and presets, text from a picture, a tool-call and structured-output tester, and a comparison of two models side by side.
+- The settings button under the box sets the system prompt, thinking mode, output length, temperature and other sampling options. JSON output is there too.
+- `/` lists your saved presets and a few example questions.
+- **Settings → General** keeps system prompt templates you can apply in any chat.
+- **Settings → Default models** chooses which model each job starts with.
 
-## Where chats are kept
+A preset can also be saved with **Presets and backup** at the top of the chat.
 
-In this browser. The sidebar lists them and searches inside them. Export a chat as Markdown or JSON to keep it elsewhere; the JSON can be imported again.
+## Work with messages
 
-Recordings and video can be attached, and go to a model that takes them. With MiniCPM-o 5.5 or Qwen3-Omni the reply can come as speech that plays while it is written, in a voice you choose.
+- Edit a message you sent and send it again. `↑` in an empty box edits the last one.
+- Ask for another answer, for example shorter, more formal or from another model. Arrows switch between the versions.
+- Rewind to a message, or branch from a reply into a new chat.
+- Select text and **Quote** it in your next message.
+- Translate a reply, have it read aloud, download it, or keep it as a note.
+- After a picture, recording or file, **Continue with** sends it on to the Studio, a group or a note.
 
-## Related
+You can keep typing while a reply is being written. The message waits its turn, or you can stop the reply and send it now.
 
+## Speak and listen
+
+The microphone button records your message. With a model that speaks, such as [MiniCPM-o](/docs/guides/minicpm-o) or Qwen3-Omni, you can turn on **Speak the reply**. The answer plays while it is written, in the voice you choose.
+
+The round button that appears while the box is empty starts a [live talk](/docs/guides/live-talk).
+
+Browsers give the microphone only to a page opened over HTTPS or on the Mac itself. See [HTTPS](/docs/guides/https).
+
+## Tools for testing
+
+The top of a chat and its **More actions** menu hold these:
+
+- **Image to text** reads the text out of a picture. It needs a model that can.
+- The **tool-call and structured-output tester** shows whether a model calls your tool and follows your JSON schema.
+- **Compare** sends one prompt to two or more models, one after the other, and shows their answers and speed side by side.
+- **View code** gives you the same request as code.
+
+## Keep your conversations
+
+The sidebar lists your chats and searches inside them. Each one can be pinned, renamed, moved into a [project](/docs/guides/workspace), saved as a note, or exported as Markdown or JSON. Several can be selected and deleted at once.
+
+A reply that is ready while you look elsewhere can raise a system notification. Turn it on in **Settings → General**. There you also find automatic chat titles and the switch that shows Simplified Chinese replies in Taiwan Traditional.
+
+<Callout type="warn">
+Chats are kept in this browser, not on the server. Clearing the browser's data deletes them, and when storage is full the oldest ones are removed. Use **Presets and backup** to export what matters.
+</Callout>
+
+Shortcuts: `⌥N` starts a new chat, `⌘K` opens the command palette, and `?` lists the rest. On other systems use `Ctrl` for `⌘`.
+
+## Next
+
+- [Live talk](/docs/guides/live-talk)
 - [Studio](/docs/guides/studio)
 - [Projects, groups and notes](/docs/guides/workspace)
-- [Web search](/docs/guides/web-search)

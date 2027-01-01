@@ -85,7 +85,7 @@ Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从�
 
 用文字生成图片、修改图片、生成带声音的视频、语音、转录，以及识别照片里的文字。你做过的东西都收在一处（[图片](frontend/docs/guides/pictures.zh-CN.mdx)、[视频](docs/guides/VIDEO.md)）。
 
-图片功能要多两步：安装 `imagegen` 额外依赖，再运行 `yunshu install imagegen`（[做法](frontend/docs/guides/pictures.zh-CN.mdx#install)）。
+图片功能要多两步：安装 `imagegen` 额外依赖，再运行 `yunshu install imagegen`（[做法](frontend/docs/guides/pictures.zh-CN.mdx)）。
 
 ### 整理到一起
 
@@ -135,14 +135,14 @@ Claude Code、Codex、opencode 等代理，用你 Mac 上运行的模型，从�
 from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
-r = client.chat.completions.create(model="local", messages=[{"role": "user", "content": "Hello"}])
+r = client.chat.completions.create(model="mlx-community/Qwen3.5-9B-MLX-4bit", messages=[{"role": "user", "content": "Hello"}])
 ```
 
 ```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-文本、视觉、工具调用、JSON schema、embeddings、语音输入与输出、实时语音、图片和视频：见 [API 指南](docs/guides/API_SURFACE.md)。家里的其他电脑也能用：先创建一个[密钥](frontend/docs/guides/auth-and-keys.zh-CN.mdx)，再用 `--host 0.0.0.0` 启动。
+文本、视觉、工具调用、JSON schema、embeddings、语音输入与输出、实时语音、图片和视频：见 [API 指南](frontend/docs/api/overview.zh-CN.mdx)。家里的其他电脑也能用：先创建一个[密钥](frontend/docs/guides/auth-and-keys.zh-CN.mdx)，再用 `--host 0.0.0.0` 启动。
 
 ## 结构
 
@@ -186,7 +186,7 @@ flowchart TB
 
 ## 你的数据
 
-模型在你的 Mac 上运行。不需要账号、不做使用追踪，诊断信息也不包含你写的内容。只有用到会向外发送数据的功能时，才有内容离开这台电脑：下载模型、联网搜索、远程工具、代理自身的服务、检查更新。
+模型在你的 Mac 上运行。不需要账号、不做使用追踪，诊断信息也不包含你写的内容。只有用到会向外发送数据的功能时，才有内容离开这台电脑：下载模型、联网搜索、远程工具、代理自身的服务、检查更新。另外，主控台的模型页会用公开的模型名称向 Hugging Face 查询资料，设置 `YUNSHU_HUB_LOOKUP=0` 就不查。
 
 目前你在浏览器里产生的对话、笔记和作品就保存在那个浏览器里：请固定使用同一个浏览器，重要内容记得导出。
 

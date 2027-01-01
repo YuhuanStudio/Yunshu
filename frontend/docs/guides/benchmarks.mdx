@@ -1,13 +1,28 @@
 ---
 title: Benchmarks
-description: Recorded benchmark results with checkpoint, engine versions, hardware and method.
+description: Speed and memory of named Yunshu versions next to other Mac inference servers, with the machine and method.
 ---
 
-These measurements name the versions that ran. They are historical evidence, not measurements of 0.2.0.
+These tables show how fast Yunshu was next to other servers on one Mac. Each result names the versions that ran. They are earlier results, not measurements of 0.2.0.
 
-## 0.1.8: Qwen4-35B-A3B oQ4e on Apple M5 Max
+How to read them:
 
-Checkpoint `Qwen4-35B-A3B-oQ4e-mtp` for Yunshu and oMLX. Yunshu is `e42118d65` (`0.1.8` adds typing fixes only); oMLX is main `3cd3ec7c` (v0.8.6rc1 plus one commit); Splash is 1.7.7, run with its defaults, which include its DFlash2 drafter (it has no switch to turn speculation off), on the same weights with the official `tokenizer.json` and chat template (token ids identical to the checkpoint's own tokenizer on 42 test texts). Plain rows: Yunshu `YUNSHU_DRAFT=off`, oMLX speculation off. MTP rows: each engine's MTP. Median of 3 reps, mean of 2 rounds (Yunshu plain and MTP: 1 round, the other round ran beside a CPU-heavy process and was discarded), one server per job, one job at a time. The gap columns are positive where Yunshu is better (higher tok/s, lower TTFT or memory).
+- Higher is better for `tok/s`, the words written per second. Lower is better for `TTFT`, the wait for the first word.
+- Cold means the prompt is new to the server. Warm means the same prompt was already read.
+- A positive percentage means Yunshu did better.
+
+## Qwen4-35B-A3B on an Apple M5 Max, version 0.1.8
+
+The model is `Qwen4-35B-A3B-oQ4e-mtp`, the same copy for Yunshu and oMLX. Yunshu is `e42118d65`, and `0.1.8` adds only typing fixes to it. oMLX is main `3cd3ec7c`, which is v0.8.6rc1 plus one commit.
+
+Splash is 1.7.7 with its default settings. Its defaults include its DFlash2 drafter, and it has no switch to turn drafting off. It ran the same weights with the official `tokenizer.json` and chat template. The token ids matched on 42 test texts.
+
+- Plain rows: Yunshu with `YUNSHU_DRAFT=off`, oMLX with drafting off.
+- MTP rows: each server's own MTP drafting.
+- Each value is the median of 3 repetitions, averaged over 2 rounds. Yunshu's plain and MTP rows have 1 round, because the other ran next to a busy program and was dropped.
+- One server ran at a time.
+
+In the table, "ours" is Yunshu and "spec" means drafting.
 
 | cell | ours | oMLX | Splash | ours vs oMLX | ours vs Splash |
 |---|---|---|---|---|---|
@@ -30,41 +45,34 @@ Checkpoint `Qwen4-35B-A3B-oQ4e-mtp` for Yunshu and oMLX. Yunshu is `e42118d65` (
 | peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
 | peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
-Outside single-digit percent of oMLX (not yet there): decode after an 8K prompt (-12.0 %) and cold TTFT at 128K (-21.3 %). Behind oMLX by 2 to 10 %: plain and MTP decode, concurrent rows, decode after 32K, cold TTFT up to 32K, and peak memory (9.6 % higher at 1K, 9.9 % higher at 32K). Ahead of oMLX: warm TTFT (about 3x) and decode after 128K. Against Splash, which decodes with DFlash2 speculation on in every row, Yunshu is behind on decode in all cells, and Splash's warm TTFT and peak memory are lower too. The tables below are the earlier Qwen3.8-27B comparison and stay as history.
+Compared with oMLX, Yunshu is more than 10 % behind in two places: writing speed after an 8K prompt (-12.0 %) and the cold first word at 128K (-21.3 %). It is behind by 2 to 10 % in plain and MTP writing speed, in several requests at once, in writing speed after 32K, in the cold first word up to 32K, and in peak memory (9.6 % more at 1K, 9.9 % more at 32K).
 
-## Qwen3.8-27B comparison, 2026-11 (history)
+Yunshu is ahead of oMLX on the warm first word (about 3x) and on writing speed after 128K. Splash, which always drafts, writes faster than Yunshu in every row and uses less memory. Its warm first word is also faster.
 
-Apple M5 Max, 128 GB unified memory, Qwen3.8-27B 4-bit. Yunshu 0.1.7.dev0 and its comparison build. Full comparison run 2026-11-04 to 2026-11-08, recorded 2026-11-09. Competitors: TensorFold 1.1.8 and 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3 and 0.7.3rc1, mlx-lm-server 0.32.2, mlx-vlm-server 0.7.11 and mlx-serve 26.11.1. Kapitsa 0.2.26 and LM Studio are excluded (see below).
+## Qwen3.8-27B, 2026-11 (earlier)
 
-The 2026-10-19 27B snapshot is superseded by this run and is not repeated here. It stays as a dated
-report: [RELEASE_016 snapshot 2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md). The
-[0.1.5 snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md) remains unchanged as history.
+The machine was an Apple M5 Max with 128 GB of memory, running Qwen3.8-27B in 4-bit. The versions were Yunshu 0.1.7.dev0 and a second build of it. The runs took place from 2026-11-04 to 2026-11-08 and were written down on 2026-11-09.
 
-## How to read these numbers
+The other servers were TensorFold 1.1.8 and 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3 and 0.7.3rc1, mlx-lm-server 0.32.2, mlx-vlm-server 0.7.11 and mlx-serve 26.11.1. Kapitsa 0.2.26 and LM Studio are left out, as explained below.
 
-- Each value is a median over 2 or 3 repetitions. A third repetition was run unplanned in many Yunshu cells.
-- The study has two views. STRICT counts a row only when both sides pass every audit check; that leaves
-  18 comparable rows, all from batch B1. REF also ignores two bookkeeping failures: a mix of harness commits
-  in B2, and an unplanned extra repetition file. Every number below is a REF number. Under REF, the Yunshu
-  side used for each number carries only checks that REF waives, except the restart row (see Other cells).
-- Excluded: every Kapitsa cell (the launched binary hash does not match the pinned one, so its RAW wins
-  are not used); tool-chat decode tok/s (27-token replies make the timing window too short; tool-chat TTFT
-  is kept); the 128K mixed per-row median (the roles differ; the aggregate is used); restart decode tok/s
-  (not comparable across engines); LM Studio (never run).
-- Percentages follow the study. Positive means Yunshu is better. A percentage uses the better of Yunshu
-  main and Yunshu comparison build, while the Yunshu value shown is the main column (the same values as the README).
-  Where pb2 is faster, the displayed ratio can differ from the percentage.
-- Scope: code and prose prompts at 32K, 64K and 128K, plus the concurrency, mixed and restart cells listed
-  below. The study does not establish general quality or a general ranking.
+Earlier runs are kept as dated reports: [2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md) and [0.1.5](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md).
 
-## Where Yunshu stands
+### What counts
 
-Across the full matrix, REF has 114 comparable rows. Yunshu wins 17 and loses 97: losses are to Splash (37),
-TensorFold 1.1.8 (36), TensorFold 1.2.1 (22), llama.cpp (1) and mlx-serve (1). Forty of the losses are at 32K or above.
+- Each value is the median of 2 or 3 repetitions.
+- Under the strictest rules only 18 rows could be compared. The numbers below also accept two bookkeeping faults: mixed versions of the test program, and one extra result file.
+- Left out: Kapitsa, whose program file did not match the expected one. Tool-call writing speed, because replies of 27 tokens are too short to time. The 128K mixed median per request, because the requests differ. Writing speed after a restart, because servers cannot be compared there. LM Studio, which was never run.
+- The percentage uses the better of Yunshu's two builds. The Yunshu value shown is the main build, so the two can differ slightly.
+- The prompts were code and prose at 32K, 64K and 128K, plus the tests listed under "Other tests". They do not rank the servers in general, and they say nothing about answer quality.
 
-TensorFold leads 27B decode at every depth for code, and at 32K and 64K for prose; Splash leads prose decode
-at 128K. Cold TTFT is behind Splash at 32K and 64K and ahead at 128K. Warm TTFT is ahead at 32K and behind at
-64K and 128K. Follow-up (turn-2) TTFT loses at every depth, and the largest loss is at 64K (-61.5% code).
+## Where Yunshu stood
+
+Across all 114 comparable rows, Yunshu won 17 and lost 97. It lost to Splash (37), TensorFold 1.1.8 (36), TensorFold 1.2.1 (22), llama.cpp (1) and mlx-serve (1). Of the losses, 40 are at 32K or longer.
+
+- TensorFold wrote faster at every length for code, and at 32K and 64K for prose. Splash led prose at 128K.
+- The cold first word was slower than Splash at 32K and 64K, and faster at 128K.
+- The warm first word was faster at 32K and slower at 64K and 128K.
+- The first word of a follow-up question was slower at every length, by the most at 64K (-61.5% for code).
 
 ### Code prompt
 
@@ -87,36 +95,25 @@ at 128K. Cold TTFT is behind Splash at 32K and 64K and ahead at 128K. Warm TTFT 
 | Warm TTFT s | 0.040 vs 0.082 (llama.cpp b12061): +105.0% | 0.127 vs 0.107 (Splash): -15.4% | 0.266 vs 0.150 (Splash): -41.4% |
 | Follow-up TTFT s | 0.325 vs 0.126 (TensorFold 1.1.8): -47.5% | 0.467 vs 0.181 (TensorFold 1.1.8): -51.3% | 0.567 vs 0.324 (TensorFold 1.2.1): -31.5% |
 
-### Other cells
+### Other tests
 
-- Distinct 8K prompts, aggregate decode tok/s, code. Yunshu main (pb2) at 2, 4 and 8 concurrent requests:
-  27.3 (36.8), 33.0 (38.5) and 37.1 (39.1). Best competitor (REF): TensorFold 1.2.1 42.3, TensorFold 1.2.1 45.1,
-  TensorFold 1.1.8 45.2. Yunshu vs best: -13.1%, -14.7% and -13.5%. Kapitsa is excluded.
-- Mixed 128K, code, 8 concurrent (one 128K long request and 7 short ones). Aggregate tok/s: 16.1 (pb2 18.1)
-  against Splash 17.7, +2.0%. Long-request TTFT: 222.256 s (pb2 212.084 s) against Splash 224.558 s, +5.9%.
-  The per-row median is not like-for-like and is not reported.
-- Turn-2 at near-equal cache (the study's idle5 cell, code, 32K): TTFT 0.983 s with 32704 cached tokens,
-  against TensorFold 1.1.8 at 0.070 s with 33283 cached tokens, -92.9%. Turn-2 at 64K and 128K loses by
-  31 to 61 percent across code and prose.
-- Code turn-2 decode at 32K: 342.2 tok/s (pb2 347.0) against Splash 127.2, +168.9%. The study does not
-  explain this result, so it is not treated as a general claim.
-- Restart, code, 32K: restart TTFT 32.868 s against mlx-serve 26.11.1 at 0.313 s, -99.0%. Both Yunshu
-  engines show 0 cached tokens after the restart (audit `cold_cache` fails), so disk-tier restore is not
-  demonstrated. The restart item is reopened.
-- Structured output (json-schema, 8K, cold decode): 74.3 tok/s (pb2 24.0, which fails engaged mode)
-  against TensorFold 1.1.8 at 163.8, -54.6%.
+- Several different 8K code prompts at once, total writing speed. Yunshu main (second build) at 2, 4 and 8 requests: 27.3 (36.8), 33.0 (38.5) and 37.1 (39.1). The best other server: TensorFold 1.2.1 42.3, TensorFold 1.2.1 45.1 and TensorFold 1.1.8 45.2. Yunshu against the best: -13.1%, -14.7% and -13.5%.
+- One 128K request with 7 short ones, code. Total speed 16.1 (second build 18.1) against 17.7 for Splash: +2.0%. First word of the long request: 222.256 s (second build 212.084 s) against 224.558 s: +5.9%.
+- Follow-up with almost the same cached text, code, 32K: 0.983 s with 32704 cached tokens, against 0.070 s with 33283 for TensorFold 1.1.8: -92.9%. Follow-ups at 64K and 128K lose by 31 to 61 percent.
+- Writing speed of a follow-up on code at 32K: 342.2 tok/s (second build 347.0) against Splash 127.2, +168.9%. The reason for this is not known, so do not read it as a general result.
+- Restart, code, 32K: the first word took 32.868 s against 0.313 s for mlx-serve 26.11.1: -99.0%. Both Yunshu builds showed 0 cached tokens after the restart, so reading the cache back from disk is not shown here.
+- JSON schema output, 8K, cold: 74.3 tok/s (second build 24.0, where the feature under test did not run) against 163.8 for TensorFold 1.1.8: -54.6%.
 - Flash-Next (Qwen4) is not part of this comparison.
 
-### Open items from the study
+### What these results do not settle
 
-- Kapitsa must be re-pinned (its binary hash has changed) before its cells can count.
-- The 50 cells with an unplanned r2 file need a decision, and then a re-audit.
-- Pin one harness commit for the whole batch (B2 mixes two).
-- Re-run the B1 pb2 round-time outliers at 32K and 64K turn-2.
-- Run LM Studio or remove it from the manifest.
-- Measure tool-chat decode over the real decode window (27-token replies make the current tok/s meaningless).
+- Kapitsa has to be fixed to one program file before its results count.
+- 50 results with an extra file still need a decision and a second check.
+- All runs should use one version of the test program.
+- The second build's follow-up timings at 32K and 64K include unusual values and should be run again.
+- Tool-call writing speed needs replies longer than 27 tokens to be timed.
 
-## History
+## Next
 
-- 2026-10-19 27B snapshot (TensorFold 1.1.0, llama.cpp b11721): [RELEASE_016 snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md). Superseded by the 2026-11-04 to 2026-11-08 comparison above.
-- 0.1.5 snapshot: [RELEASE_015 benchmarks](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md).
+- [How changes are checked](/docs/developers/verification)
+- [Model support](/docs/guides/model-support)

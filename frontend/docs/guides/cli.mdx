@@ -1,326 +1,505 @@
 ---
 title: CLI reference
-description: Every yunshu command, subcommand and option, with the global flags, JSON mode and exit codes.
+description: Every yunshu command and option, in the order you are likely to need them.
 ---
 
-The `yunshu` command starts and manages the server, and also works as a client for a running server. Run `yunshu --help` or `yunshu <command> --help` for the live help text; this page lists what each command does and the options it accepts.
+The `yunshu` command starts the server, downloads models and talks to a running server from the terminal. This page lists every command. `yunshu --help` and `yunshu serve --help` show the same options in your terminal.
 
-## Global options
-
-`--url` and `--json` may go anywhere on the command line: `yunshu status --json` equals `yunshu --json status`.
-
-| Option | Meaning |
-|---|---|
-| `--url`, `-u` | Server URL used by commands that talk to a server. Default `http://localhost:8000`. Also read from the environment variable `YUNSHU_GATEWAY_URL`. |
-| `--json` | Machine-readable output. A finite command prints one JSON result on stdout and sends progress and tables to stderr. Failures print `{"error": "..."}` and exit non-zero. |
-| `--version`, `-V` | Print the version and exit. |
+The shortest way to a first answer is three commands. Run the third one in a second terminal.
 
 ```bash runnable
-yunshu --json model list
-yunshu --url http://localhost:8001 --json complete "Hello"
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu chat
 ```
 
-In `--json` mode, usage errors (an unknown option, a missing argument) are also reported as a JSON error object on stdout. Exit codes: 2 for usage errors (an unknown option, a `--url` that is not an http(s) address, a directory given as an input file), 1 for failed operations and for a server that is not reachable. An unreachable server prints one message that says what failed and what to do, and `--json` reports it as `{"error": "...", "kind": "unreachable", "url": "..."}`. `yunshu doctor` exits 1 when a check fails.
+## Set up and start
 
-Commands that call a server send `Authorization: Bearer <token>` when `YUNSHU_AUTH_TOKEN` is set in the CLI's own environment or config file.
+### yunshu doctor
 
-## Command overview
+Checks that this Mac can run Yunshu and prints a fix for each problem. It exits with code 1 when a check fails.
 
-| Group | Commands |
+```bash runnable
+yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| Option | What it does |
 |---|---|
-| Get started | `setup`, `doctor`, `pull`, `serve`, `service`, `chat`, `completion` |
-| Server and models | `model` (alias `models`), `config`, `keys`, `status`, `top`, `launch`, `cache`, `prepare`, `tune` |
-| Evaluate and diagnose | `statusline`, `eval`, `bench`, `diagnose` |
-| Inference (calls a running server) | `complete`, `embed`, `tokenize`, `detokenize`, `rerank`, `classify`, `score`, `transcribe`, `speak`, `ocr`, `image`, `image-edit`, `image-variations`, `voices`, `cancel` |
+| `--model`, `-m` | Also check this model. Default: `YUNSHU_MODEL`. |
+| `--host` | Address you plan to serve on. Default `127.0.0.1`. |
+| `--port`, `-p` | Port you plan to serve on. Default `8000`. |
+| `--no-metal` | Skip the GPU check. |
 
-## Get started
+### yunshu setup
 
-### `yunshu setup`
+Lets you pick a model on disk, or download one, and then prints the `yunshu serve` command to run. It does not start the server. It needs an interactive terminal and takes no options.
 
-Choose a complete local model (from the models directory and the Hugging Face cache) or enter a Hugging Face MLX repository to download, then print the `yunshu serve` command to run. It does not start a server. It needs an interactive terminal; in `--json` mode or without a terminal it exits with an error listing the models it found and the next steps.
+```bash runnable
+yunshu setup
+```
 
-### `yunshu doctor`
+### yunshu pull
 
-Checks that this Mac can run Yunshu and prints a fix for each problem. See [Install](/docs/getting-started/install) for what it covers.
+Downloads a model from Hugging Face into the models folder. It first checks disk space and whether the model fits this Mac. A model already in the Hugging Face cache is not downloaded again. `yunshu model pull` does the same.
 
-| Option | Meaning |
+```bash runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| Option | What it does |
 |---|---|
-| `--model`, `-m` | Also check this model (path or repo id). Default: the `YUNSHU_MODEL` setting. |
-| `--host` | Host you will serve on (for the port check). Default `127.0.0.1`. |
-| `--port`, `-p` | Port you will serve on. Default `8000`. |
-| `--no-metal` | Skip importing MLX and the GPU probe. |
+| `--dir`, `-d` | Download into this folder. |
+| `--revision`, `-r` | A branch, tag or commit. |
+| `--force` | Download even if it is already there or does not fit. Only missing or changed files are fetched. |
 
-Exit status is 1 when any check fails. `--json` returns `{version, ok, checks}`.
+### yunshu serve
 
-### `yunshu pull REPO_ID`
+Starts the server, plus the web console on port 8100. Name a model to serve just that one. Without a name, every model in the models folder is offered, and each loads on its first request.
 
-Download a Hugging Face model into the models directory. Also available as `yunshu model pull`.
+```bash runnable
+yunshu serve mlx-community/Qwen3.5-9B-MLX-4bit --port 8000
+```
 
-| Option | Meaning |
+The model can be the first argument or `--model`. If both are given and differ, the command stops with an error.
+
+| Option | What it does |
 |---|---|
-| `--dir`, `-d` | Download under this directory. |
-| `--revision`, `-r` | Branch, tag or commit. |
-| `--force` | Download even if the model is already on disk (fetches missing or changed files only). |
-
-See [Models](/docs/getting-started/models).
-
-### `yunshu serve [MODEL]`
-
-Start the inference server. The model may be given as the positional argument or with `--model`; giving two different values is an error. With neither, every model in the models directory is served (`~/.yunshu/models`, or `YUNSHU_MODELS_DIR`), each loaded on its first request. A reference that matches a model in the models directory or the Hugging Face cache serves that local copy instead of downloading.
-
-| Option | Meaning |
-|---|---|
-| `--model`, `-m` | Model path or Hugging Face id (single-model mode). |
-| `--models-dir`, `-d` | Directory to scan for models (multi-model mode). |
-| `--host`, `-h` | Bind host, default `127.0.0.1`. A non-loopback address without credentials is refused; `--allow-unauthenticated` opens it explicitly. |
-| `--port`, `-p` | Bind port. Default `8000`. |
-| `--uds` | Serve on this Unix domain socket instead of TCP; `--host` and `--port` are ignored. |
-| `--workers`, `-w` | Only `1` (the default): each worker would load its own copy of the model; one server already batches concurrent requests. |
-| `--max-memory` | Maximum GPU memory for models, for example `32GB`, or `disabled`. |
-| `--auth-token` | Bearer token required on requests (setting `YUNSHU_AUTH_TOKEN`). |
-| `--mcp-config` | Path to an MCP configuration file. |
-| `--hf-endpoint` | Custom Hugging Face Hub endpoint. |
-| `--http-proxy`, `--https-proxy`, `--no-proxy` | Proxy settings for downloads. |
+| `--model`, `-m` | Model folder or Hugging Face id. |
+| `--models-dir`, `-d` | Serve every model in this folder. |
+| `--host`, `-h` | Address to listen on. Default `127.0.0.1`, which means this Mac only. |
+| `--port`, `-p` | Port. Default `8000`. |
+| `--auth-token` | Require this token on every request. `auto` creates one and prints it once. |
+| `--allow-unauthenticated` | Allow other devices to connect with no token or key. |
+| `--max-memory` | Memory limit for models, such as `32GB`, or `disabled`. |
+| `--config`, `-c` | Read settings from this TOML file. |
+| `--set KEY=VALUE` | Set any [setting](/docs/guides/configuration) for this run. Repeatable. |
+| `--no-console` | Do not start the web console. |
+| `--console-port` | Port of the web console. Default `8100`. |
+| `--uds` | Listen on a Unix socket file instead of a port. |
 | `--log-level` | `trace`, `debug`, `info`, `warning` or `error`. Default `info`. |
-| `--startup-timeout` | Maximum seconds to wait for model loading. |
+| `--observe` | Record debugging detail, including generated tokens. |
+| `--mcp-config` | File that lists your MCP tool servers. |
+| `--hf-endpoint` | Use another Hugging Face address or mirror. |
+| `--http-proxy`, `--https-proxy` | Proxy for downloads. |
+| `--no-proxy` | Hosts that skip the proxy, separated by commas. |
+| `--startup-timeout` | Seconds to wait for the model to load. |
 | `--slow-request-threshold` | Log a warning for requests slower than this many seconds. |
-| `--drain-timeout` | Seconds to let in-flight requests finish on shutdown. |
-| `--keep-alive-timeout` | Seconds to keep idle connections open (0 disables). |
-| `--max-request-size` | Maximum request body size in bytes. |
+| `--drain-timeout` | Seconds that running requests get to finish at shutdown. |
+| `--keep-alive-timeout` | Seconds an idle connection stays open. `0` turns it off. |
+| `--max-request-size` | Largest request body in bytes. Default 32 MiB. |
 | `--server-header` | Send `Server: Yunshu` in responses. |
-| `--reload` | Auto-reload for development. |
-| `--no-console` | Do not start the console process next to the engine. |
-| `--console-port` | Port of the console process. Default `8100` (`YUNSHU_CONSOLE_PORT`). |
-| `--config`, `-c` | TOML file of `YUNSHU_*` settings. |
-| `--set KEY=VALUE` | Override any setting; the `YUNSHU_` prefix is optional. Repeatable. An unknown name is an error with the closest matches. |
+| `--workers`, `-w` | Only `1` is accepted. One server already handles requests together. |
+| `--reload` | Restart when the code changes, for developers. |
 
-Flags and `--set` have the highest precedence, above the environment and config file. Before loading, `serve` checks that the address can be bound and runs the same model check as `doctor`; a model that cannot load still lets the server start, and `GET /health/ready` reports why. With `--json`, a `starting` event is printed first and the process keeps running; readiness comes from `GET /health/ready`, not from that event. See [Configuration](/docs/guides/configuration) for every setting.
+<Callout type="warn">
+Listening beyond this Mac without a token or API key is refused. `--allow-unauthenticated` overrides that, and then anyone who can reach the port can use your models.
+</Callout>
 
-### `yunshu console`
+### yunshu chat
 
-Run the console process on its own: the web console and docs, a reverse proxy to the engine API, and the recorded history. It never loads MLX. `yunshu serve` starts one next to the engine; run this to watch an engine on another machine or to keep one running by hand.
-
-| Option | Meaning |
-|---|---|
-| `--engine`, `-e` | Engine URL to watch and proxy to. Default `http://127.0.0.1:8000` (`YUNSHU_CONSOLE_ENGINE`). |
-| `--host`, `-h` | Bind host, default `127.0.0.1`. A non-loopback address without credentials is refused; `--allow-unauthenticated` opens it explicitly. |
-| `--port`, `-p` | Bind port. Default `8100`. |
-| `--engine-token` | Bearer token for reading the engine (`YUNSHU_CONSOLE_ENGINE_TOKEN`, else `YUNSHU_AUTH_TOKEN`). |
-| `--config`, `-c` | TOML file of `YUNSHU_*` settings. |
-| `--no-history` | Do not record the metrics history or request log. |
-
-### `yunshu service`
-
-Run Yunshu at login with launchd, as two jobs: the engine and the console process (so the console keeps recording while the engine restarts). Subcommands: `install`, `uninstall`, `start`, `stop`, `restart`, `status`, `logs`, `rotate-logs`. Full options are on the [Service](/docs/getting-started/service) page.
-
-`restart` restarts the engine and the console (`--engine-only` leaves the console running).
-
-`yunshu service logs` accepts `--follow`/`-f` and `--lines`/`-n` (default 50). `yunshu service install` accepts `--no-start` (write the agent without starting it); `--instance` and `--state-dir` (together) run an isolated development launchd label (`dev-*`). `yunshu console --static-dir DIR` serves a console build from a directory (development and tests).
-
-### `yunshu chat`
-
-Interactive terminal chat with a running server. Not available with `--json`.
-
-| Option | Meaning |
-|---|---|
-| `--model`, `-m` | Model name. Default: the first model the server lists, preferring known chat families. |
-| `--url`, `-u` | Server URL. Default `http://localhost:8000`. |
-| `--system`, `-s` | System prompt. |
-| `--temperature`, `-t` | Sampling temperature. Default `0.7`. |
-| `--max-tokens` | Maximum output tokens. Default `2048`. |
-| `--thinking` | Enable thinking mode. |
-| `--no-stream` | Disable streaming. |
-
-In the session: `/clear`, `/thinking`, `/model <name>`, `/help`, `/quit` (also `/exit`, `/q`).
-
-### `yunshu completion SHELL`
-
-Print a shell completion script for `zsh`, `bash` or `fish`. It does not edit your shell files.
+Chats with a running server in the terminal. Text piped into it gets one plain answer.
 
 ```bash runnable
-mkdir -p ~/.zfunc
-yunshu completion zsh > ~/.zfunc/_yunshu     # add ~/.zfunc to fpath before compinit
-yunshu completion bash > ~/.yunshu-completion.bash
-yunshu completion fish > ~/.config/fish/completions/yunshu.fish
+yunshu chat -m mlx-community/Qwen3.5-9B-MLX-4bit -s "Answer briefly."
 ```
 
-## Server and models
-
-### `yunshu model` (alias `models`)
-
-| Subcommand | Purpose |
+| Option | What it does |
 |---|---|
-| `list` | List models on disk, or on a server with `--url`. Options: `--dir`/`-d`, `--hf-cache`/`--no-hf-cache`, `--url`/`-u`. |
-| `pull REPO_ID` | Same as `yunshu pull`. |
-| `info MODEL` (alias `show`) | Show type, size, file count and key `config.json` fields for a model name or path. |
-| `rm MODEL` | Remove a downloaded model by exact name. `--yes`/`-y` skips confirmation (required with `--json`). |
-| `load MODEL` | Load a model on the running server (`POST /v1/models/load`). |
-| `unload MODEL` | Unload a model from the running server (`POST /v1/models/unload/{model_id}`). |
-| `benchmark MODEL` | Run a local generation benchmark in-process (loads the model with mlx-lm, so it is for text models; it uses the GPU). Options: `--prompt-tokens` (128), `--max-tokens` (256), `--runs`/`-n` (3), `--warmup` (1). |
+| `--model`, `-m` | Model to talk to. Default: one the server already has. |
+| `--url`, `-u` | Server address. |
+| `--system`, `-s` | System prompt, the standing instruction for the model. |
+| `--temperature`, `-t` | How varied the answers are. Default `0.7`. |
+| `--max-tokens` | Longest answer in tokens. Default `2048`. |
+| `--thinking` | Let the model think before it answers. |
+| `--no-stream` | Show each answer only when it is complete. |
 
-`load` and `unload` accept `--url`/`-u`.
+Enter sends. Esc then Enter, or Ctrl-J, starts a new line. Ctrl-C stops the current answer. These commands work inside the chat:
 
-### `yunshu keys`
-
-API keys from a terminal on the Mac: the way back when a key is lost. It writes the key file the server uses, under the same lock, and a running server picks the change up within a second.
-
-| Subcommand | Purpose |
+| Command | What it does |
 |---|---|
-| `list` | Id, name and scopes of every key, never the secret. |
-| `create NAME [--scope infer\|admin] [--background] [--copy]` | A new key; the secret is shown once. `--copy` puts it on the clipboard; `--background` makes its requests give way to others. |
+| `/help` | Show this list. |
+| `/model [name]` | List models or switch to one. |
+| `/system [text]` | Show or set the system prompt. |
+| `/clear` | Forget the conversation. |
+| `/retry` | Ask for the last answer again. |
+| `/undo` | Remove the last question and answer. |
+| `/image <path>` | Attach a picture to your next message. |
+| `/thinking` | Turn thinking on or off. |
+| `/reasoning` | Show the thinking in full or as one line. |
+| `/set temperature <n>` | Change the temperature. `/set max_tokens <n>` changes the length limit. |
+| `/tools <file.json>` | Offer OpenAI-style tools to the model. `/tools off` stops. |
+| `/result <text>` | Answer the model's tool call. |
+| `/save [file]` | Save the conversation. |
+| `/load <file>` | Open a saved conversation. |
+| `/stats` | Show the speed of the last answer and of this session. |
+| `/exit`, `/quit`, `/q` | Leave. Ctrl-D also works. |
+
+## Keep it running
+
+### yunshu service
+
+Runs Yunshu in the background and starts it when you log in. The [Service](/docs/getting-started/service) page explains the files it creates.
+
+```bash runnable
+yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu service status
+yunshu service logs --follow
+```
+
+| Command | What it does |
+|---|---|
+| `install` | Set up the service and start it. |
+| `uninstall` | Stop and remove it. Models and logs stay. |
+| `start`, `stop` | Start it now, or stop it until the next login. |
+| `restart` | Restart it. `--engine-only` leaves the web console running. |
+| `status` | Show whether it is installed, running and healthy. |
+| `logs` | Show the log. `--lines`, `-n` (default `50`), `--follow`, `-f`, and `--console` for the console's log. |
+| `rotate-logs` | Archive the current log now. |
+
+`yunshu service install` takes these options:
+
+| Option | What it does |
+|---|---|
+| `--model`, `-m` | Model to serve. Default: all models in the models folder. |
+| `--models-dir`, `-d` | Serve every model in this folder. |
+| `--host` | Address to listen on. Default `127.0.0.1`. |
+| `--port`, `-p` | Port. Default `8000`. |
+| `--config`, `-c` | Settings file the service reads. |
+| `--set KEY=VALUE` | A setting fixed for the service. Repeatable. Keys and tokens are refused. |
+| `--dry-run` | Show what would be installed and change nothing. |
+| `--no-start` | Install without starting. |
+| `--force` | Replace an installed service. |
+| `--no-console` | Install the server without the web console. |
+| `--console-port` | Port of the web console. Default `8100`. |
+| `--allow-unauthenticated` | Allow other devices to connect with no token or key. |
+| `--wait` | Seconds to wait for the server to answer. Default `60`. |
+
+Developers can run a second, separate copy with `--instance dev-name` and `--state-dir DIR`. Give both, before the subcommand.
+
+### yunshu console
+
+Runs only the web console. Use it to watch a server on another machine. `yunshu serve` already starts one for you.
+
+```bash runnable
+yunshu console --engine http://127.0.0.1:8000 --port 8100
+```
+
+| Option | What it does |
+|---|---|
+| `--engine`, `-e` | Server to show. Default `http://127.0.0.1:8000`. |
+| `--host`, `-h` | Address to listen on. Default `127.0.0.1`. |
+| `--port`, `-p` | Port. Default `8100`. |
+| `--https-port` | HTTPS port, which other devices need for microphone and camera. Default: the next port when other devices can connect. `0` turns it off. |
+| `--engine-token` | Token the console uses to read the server. |
+| `--config`, `-c` | Settings file. |
+| `--no-history` | Do not record charts or the request log. |
+| `--log-level` | How much the console logs. Default `info`. |
+| `--static-dir` | Serve another build of the web pages, for developers. |
+
+## Manage models
+
+### yunshu model
+
+```bash runnable
+yunshu model list
+yunshu model starters
+yunshu model info mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model load mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model unload mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model benchmark mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model rm mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| Command | What it does |
+|---|---|
+| `list` | Models on disk. With `--url`, the models a server offers. Also `--dir`, `-d` and `--no-hf-cache`. |
+| `starters` | Tested starter models and which fit this Mac. |
+| `info`, `show` | Type, size and settings of one model. |
+| `pull` | Same as `yunshu pull`. |
+| `load` | Load a model on the running server. |
+| `unload` | Unload it and free its memory. |
+| `benchmark` | Measure a model through the running server. |
+| `rm` | Delete a downloaded model. `--yes`, `-y` skips the question. |
+
+`rm` takes the exact name shown by `list` and only deletes inside the models folder. `load`, `unload` and `benchmark` take `--url`, `-u`. `benchmark` also takes `--prompt-tokens` (default `128`), `--max-tokens` (`256`), `--runs`, `-n` (`3`) and `--warmup` (`1`).
+
+### yunshu prepare
+
+Rearranges one large table of a Qwen3.8-Flash-Next model, once, so its first answer after a start comes sooner. It checks disk space first. `--remove` deletes the extra copy. Other models exit with an error.
+
+```bash runnable
+yunshu prepare Jundot/Qwen3.8-Flash-Next-oQ2.5e
+```
+
+### yunshu install
+
+Adds the image generation library after you installed the `imagegen` extra. `imagegen` is the only thing it installs. It takes no options.
+
+```bash runnable
+yunshu install imagegen
+```
+
+## Connect apps and tools
+
+### yunshu keys
+
+Manages API keys from a terminal on the Mac that runs the server. This is also how you get back in after losing a key. A running server picks up changes within a second.
+
+```bash runnable
+yunshu keys create laptop --copy
+yunshu keys list
+yunshu keys revoke laptop
+```
+
+| Command | What it does |
+|---|---|
+| `list` | Show id, name and scope of each key. Never the secret. |
+| `create NAME` | Make a key and show it once. |
 | `revoke ID_OR_NAME` | Delete a key. |
 
-Once an admin key exists, changes to keys, settings, CORS and model registration need it over HTTP, also from this Mac.
+`create` takes three options:
 
-### `yunshu config`
+| Option | What it does |
+|---|---|
+| `--scope` | `infer` (default) uses models. `admin` also manages the server. |
+| `--background` | Requests with this key wait while interactive requests run. For batch jobs. |
+| `--copy` | Also copy the key to the clipboard. |
 
-Show every stable setting with its effective value and source (`cli`, `env`, `file` or `default`), plus warnings and web search provider health.
+### yunshu launch
 
-| Option | Meaning |
+Sets up a coding tool for your server and starts it. `TOOL` is `claude`, `codex`, `opencode` or `pi`. Without it you see which are installed.
+
+```bash runnable
+yunshu launch claude --model mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| Option | What it does |
+|---|---|
+| `--model`, `-m` | Model the tool should use. |
+| `--url`, `-u` | Server address. |
+| `--api-key`, `-k` | Key handed to the tool. |
+| `--effort` | Reasoning effort for Claude Code, such as `low` or `high`. |
+| `--statusline` / `--no-statusline` | Show server activity in Claude Code's status line. On by default. |
+| `--dry-run` | Print the configuration without starting the tool. |
+
+### yunshu statusline
+
+Prints one line about the server's current work, for a coding tool's status line. It takes `--url`, `-u` and `--api-key`, `-k`.
+
+```bash runnable
+yunshu statusline
+```
+
+### yunshu mcp
+
+Manages [remote MCP servers](/docs/guides/remote-mcp), which give the model extra tools.
+
+```bash runnable
+yunshu mcp add docs https://mcp.example.com/mcp
+yunshu mcp login docs
+yunshu mcp status docs
+```
+
+| Command | What it does |
+|---|---|
+| `add NAME URL` | Add a server. Takes `--transport` (`streamable_http` or `sse`), `--scopes`, `--client-id` and `--issuer`. |
+| `login NAME` | Sign in. Takes `--scopes`, `--no-browser`, `--link` and `--finish`. |
+| `list` | Show configured servers without connecting. |
+| `status [NAME]` | Connect and list each server's tools. |
+| `logout NAME` | Sign out. |
+| `remove NAME` | Delete the server and its sign-in. |
+
+Every `mcp` command takes `--config` to use another file than `~/.yunshu/mcp.json`. On a machine without a browser, run `login --link`, open the link elsewhere, then run `login --finish` and paste the address the browser ended on.
+
+## Change settings
+
+### yunshu config
+
+Shows each setting, its value and where the value comes from. `set` saves a value to `~/.yunshu/config.toml`, and `unset` removes it. Restart the server to be sure a change applies.
+
+```bash runnable
+yunshu config
+yunshu config set models_dir ~/models
+yunshu config unset models_dir
+yunshu config path
+```
+
+| Option | What it does |
 |---|---|
 | `--all`, `-a` | Include experimental and internal settings. |
 | `--json` | Print JSON. |
-| `--config`, `-c` | Also read this TOML file. |
+| `--config`, `-c` | Also read this file. With `set` or `unset`, edit this file. |
 
-Subcommands:
+## See what the server is doing
 
-| Subcommand | Purpose |
+### yunshu status
+
+Shows whether the server answers, its memory use, waiting requests and models. It takes `--url`, `-u`.
+
+```bash runnable
+yunshu status
+```
+
+### yunshu top
+
+A live screen of memory, speed, models and every request. Keys: `q` quit, `s` change sort, `r` reverse, `/` filter, `p` pause, `j` and `k` or arrows select, Enter details, `e` errors, `?` help.
+
+```bash runnable
+yunshu top --interval 1
+```
+
+| Option | What it does |
 |---|---|
-| `config set KEY VALUE` | Save a setting in `~/.yunshu/config.toml` (or the file given with `--config`/`-c`). The key may omit `YUNSHU_`; values are validated. Path settings are stored as absolute paths. |
-| `config unset KEY` | Remove a setting from the file. |
-| `config path` | Print the user config file location. |
+| `--url`, `-u` | Server address. |
+| `--once` | Print one snapshot and exit. |
+| `--interval` | Seconds between updates. Default `2.0`, at least `0.5`. |
+| `--sort` | `age`, `tok/s`, `prompt`, `gen`, `ttft`, `model` or `stage`. |
+| `--ascii` | Draw with plain characters. |
+| `--no-color` | No color. |
 
-### `yunshu status`
+### yunshu cache
 
-Show whether the server answers and is not paused, its GPU memory, requests in flight and models. Option: `--url`/`-u`. It says when the server refuses the key, and exits with an error if the server cannot be reached.
+Yunshu can keep on disk what a model has already read. `status` shows how much space that takes. `gc` finds broken and old entries and deletes them only with `--apply`.
 
-### `yunshu top`
+```bash runnable
+yunshu cache status
+yunshu cache gc --apply
+```
 
-Live terminal dashboard (rich, no extra dependency): MLX memory and the unified-memory owners (weights, drafter, APC RAM, MLX cache, APC disk tiers, admission verdicts, idle release), engine decode tokens/s with a sparkline, TTFT p50/p95, the loaded models, every request in flight (stage, prompt / cached / generated tokens, tokens/s, TTFT, age), APC hit rate, speculative acceptance and recent errors. It reads `/v1/yunshu/status`, `/memory`, `/requests/recent`, `/history`, `/host` and, when the key allows them, `/spec-decode` and, with `YUNSHU_DEBUG_ROUTES=1`, `/debug/spec-decode` and `/debug/kv-cache` (draft kind, APC lookup hit rate); a field the server does not publish (the client of a request, the layer kind) shows `-`. Fits 80 columns; `--ascii` and `--no-color` (or `NO_COLOR`) draw without blocks or colour.
+### yunshu diagnose
 
-Keys: `q` quit, `s` next sort column (age, tok/s, prompt, gen, ttft, model, stage), `r` reverse, `/` filter, `p` pause, `j`/`k` or arrows select a request, `enter` its detail, `e` errors panel, `?` help.
+Gathers information when something is wrong.
 
-Options: `--url`/`-u`, `--once` (print one frame and exit; also the behaviour when stdout is not a terminal), `--interval` (seconds, default `2.0`, minimum `0.5`), `--sort`, `--ascii`, `--no-color`. With `--json` it returns one snapshot (raw answers plus the derived rows). Both exit with code 2 when the server cannot be reached.
+```bash runnable
+yunshu diagnose server
+yunshu diagnose gpu
+yunshu diagnose bundle --out report.json
+```
 
-### `yunshu launch [TOOL]`
-
-Configure an external coding tool for your server and start it. `TOOL` is `claude`, `codex`, `opencode`, `pi`, or `list` (the default) to show the tools and whether they are installed.
-
-| Option | Meaning |
+| Command | What it does |
 |---|---|
-| `--model`, `-m` | Model to use. Default: a loaded chat model, else a listed one. |
-| `--url`, `-u` | Server URL, passed to the tool as written (`https`, a proxy path, IPv6). A `user:password@` in it is refused. |
-| `--api-key`, `-k` | API key to hand to the tool. Default: `YUNSHU_API_KEY`, then, for a server on this Mac only, `YUNSHU_AUTH_TOKEN`. |
-| `--effort` | Claude Code reasoning effort (`low`, `medium`, `high`, ...). |
-| `--statusline` / `--no-statusline` | Claude Code: show live engine state in its status line (default on) unless you already have your own. |
-| `--dry-run` | Print the configuration instead of writing it and launching the tool. |
+| `server` | Check a running server. Takes `--url`, `-u`. |
+| `gpu` | A short GPU speed test. |
+| `bundle` | Write a report file to attach to a bug report. Takes `--out`, `-o`, `--host` and `--port`, `-p`. |
+| `system` | Same as `yunshu doctor`. |
 
-### `yunshu mcp`
+The report holds versions, settings with secrets removed, check results and recent errors. It holds no prompts or answers and is not uploaded.
 
-Remote and local tool servers the engine connects to. See [Remote MCP servers](/docs/guides/remote-mcp).
+## Send one request
 
-| Subcommand | Purpose |
-|---|---|
-| `add NAME URL` | Add a server. Options: `--transport`, `--scopes`, `--client-id`, `--issuer`, `--config`. |
-| `login NAME` | Sign in in the browser; `--link` only shows the link, `--finish` takes the pasted address. |
-| `list`, `status [NAME]` | What is configured, and what each server answers. |
-| `logout NAME`, `remove NAME` | Forget the sign-in, or the server. |
-
-### `yunshu cache`
-
-Inspect and clean the SSD prefix caches (only the ones that are enabled).
-
-| Subcommand | Purpose |
-|---|---|
-| `status` | Size, cap and problems of each cache. Changes nothing. |
-| `gc` | Find truncated, corrupt and old-format entries and orphaned temp files, stale namespaces, and entries over the size cap. Reports only, unless `--apply` is given. |
-
-## Evaluate and diagnose
-
-### `yunshu diagnose`
-
-| Subcommand | Purpose |
-|---|---|
-| `gpu` | Matrix-multiply speed of this Mac's GPU (runs MLX locally). The server's memory: `yunshu bench memory`. |
-| `server` | Check a running server's health and stats. Option: `--url`/`-u`. |
-| `bundle` | Write a local diagnostics file: version, platform, package versions, settings with secrets redacted, the doctor checks, SSD cache state and recent error lines from the service log. It never includes prompts, completions or model weights and is never uploaded. Options: `--output`/`-o` (default `./yunshu-diagnostics-<time>.json`), `--host`, `--port`/`-p`. |
-
-### `yunshu eval BENCHMARK`
-
-Smoke-check a running server on the bundled questions: 5 to 20 per set, enough to see that a model answers, not to measure accuracy, so the result is correct / total. `BENCHMARK` is one of `mmlu`, `gsm8k`, `hellaswag`, `truthfulqa`, `humaneval`, `all` to run each, or `list` (the default) to show them.
-
-| Option | Meaning |
-|---|---|
-| `--url`, `-u` | Server URL. |
-| `--model`, `-m` | Model to evaluate. |
-| `--sample`, `-n` | Questions per set (0 = all bundled ones). |
-
-### `yunshu bench`
-
-| Subcommand | Purpose |
-|---|---|
-| `roofline` | Matrix-multiply roofline on the local GPU. Options: `--min` (64), `--max` (8192), `--dtype` (`float16`), `--steps` (8). |
-| `memory` | The running server's memory: unified, MLX active, peak and cache, process footprint. Option: `--url`/`-u`. |
-| `latency` | Latency against a running server, after one unmeasured warm-up, with a new prompt each time so the prefix cache cannot answer. Options: `--url`/`-u`, `--model`/`-m`, `--prompt` (32 tokens), `--max-tokens` (64), `--requests`/`-n` (10). |
-| `throughput` | Throughput against a running server. Options: `--url`/`-u`, `--model`/`-m`, `--concurrency`/`-c` (4), `--requests`/`-n` (20), `--max-tokens` (128). |
-
-`roofline` runs MLX locally and uses the GPU; do not run it while a server is busy with real work.
-
-### `yunshu statusline`
-
-Print one line of engine status for a coding-agent status line: prefill progress, decode speed and prefix-cache hit of the request in flight, read from `GET /v1/yunshu/status`. When piped it reads Claude Code's session JSON on stdin. An unreachable server prints a short marker rather than failing. Options: `--url`/`-u`, `--api-key`/`-k` (or `YUNSHU_API_KEY`).
-
-## Prepare and tune
-
-`yunshu prepare <model>` repacks a Qwen3.8-Flash-Next model's n-gram (PLE) table once so cold first tokens start faster; it checks free disk, shows progress, skips a model that is already prepared, and the server uses the repack automatically. `--remove` deletes it again. A model without that table exits 1.
-
-`yunshu tune spec <model>` measures spec off, the checkpoint's MTP head and a matching DFlash2 drafter on one and several concurrent rows (`--rows`, `--tokens`, `--prompts FILE`) and shows which is fastest. `--drafters` and `--targets` also compare drafter precisions and other quantizations on disk, `--list` only lists the modes, and `--write` saves the winner as `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS` in the user config file.
-
-## Local requests and connection errors
-
-Requests from the CLI to a loopback address (`127.0.0.0/8`, `::1`, `localhost`) never go through `HTTP_PROXY` / `ALL_PROXY` from the environment; other hosts keep the httpx defaults. When nothing listens at the URL, server-facing commands (`status`, `top`, `chat`, the inference commands, `launch`, `diagnose server`) exit 1 with one message naming what failed and what to do, and `kind: "unreachable"` under `--json`.
-
-## Inference commands
-
-These send one request to a running server (`--url`/`-u`, default `http://localhost:8000`). They are non-interactive and work with `--json`. Without `--model`/`-m` they use a model the server has for the task, a loaded one first.
-
-| Command | Request | Notes |
-|---|---|---|
-| `complete PROMPT` | `POST /v1/chat/completions` | Options: `--max-tokens` (256), `--temperature`/`-t` (0.7), `--system`/`-s`. |
-| `embed TEXT` | `POST /v1/embeddings` | Prints the dimension and the first values; `--json` returns the full vector. |
-| `tokenize TEXT` | `POST /v1/tokenize` | Prints the token count; `--ids` returns the token ids. |
-| `detokenize TOKEN...` | `POST /v1/detokenize` | Token ids to text. |
-| `rerank QUERY DOC...` | `POST /v1/rerank` | `--top-n` limits results (0 returns all). |
-| `classify TEXT LABEL...` | `POST /v1/classify` | Zero-shot classification over the given labels. |
-| `score TEXT1 TEXT2` | `POST /v1/score` | `--type` is `cosine` (default), `dot` or `euclidean`. |
-| `transcribe FILE` | `POST /v1/audio/transcriptions` | `--language`/`-l`; `--translate` uses `POST /v1/audio/translations`. |
-| `speak TEXT` | `POST /v1/audio/speech` | Required `--out`/`-o` (.wav or .mp3); `--voice` (default: the server's). |
-| `voices` | `GET /v1/audio/voices` | Lists voices for `speak`. |
-| `ocr FILE` | `POST /v1/ocr` | Extracts text from an image file. |
-| `image PROMPT` | `POST /v1/images/generations` | Required `--out`/`-o`; `--model`/`-m`, `--size` (`1024x1024`), `--steps` (4). |
-| `image-edit FILE PROMPT` | `POST /v1/images/edits` | Required `--out`/`-o`; `--model`/`-m`, `--steps`, `--strength` (0.8). |
-| `image-variations FILE` | `POST /v1/images/variations` | Required `--out`/`-o`; `--model`/`-m`, `--steps`. |
-| `cancel [REQUEST_ID]` | `POST /v1/cancel` | Cancel one generation, or all with `--all`. |
+These commands send one request to a running server and print the result. Each needs a model that can do that task. Without `--model`, `-m` the server's suitable model is used, a loaded one first. All take `--url`, `-u`.
 
 ```bash runnable
 yunshu complete "Explain unified memory in one sentence." --max-tokens 80
+yunshu embed "hello world"
 yunshu tokenize "hello world" --ids
+yunshu detokenize 9906 1917
 yunshu rerank "apple pie recipe" "How to bake a pie" "Stock prices today"
+yunshu classify "I love this" positive negative
+yunshu score "a cat" "a kitten"
+yunshu transcribe meeting.wav
 yunshu speak "Hello from Yunshu" --out hello.wav
+yunshu voices
+yunshu ocr receipt.png
+yunshu image "a lighthouse at dawn" --out lighthouse.png
+yunshu image-edit lighthouse.png "make it night" --out night.png
+yunshu image-variations lighthouse.png --out variation.png
+yunshu cancel --all
 ```
 
-Whether a request succeeds depends on the loaded model and installed extras; see [Model support](/docs/guides/model-support).
+| Command | What it does |
+|---|---|
+| `complete` | Ask one question. `--max-tokens` (`256`), `--temperature`, `-t` (`0.7`), `--system`, `-s`. |
+| `embed` | Turn text into a vector, a list of numbers. |
+| `tokenize` | Count tokens. `--ids` prints them. |
+| `detokenize` | Turn token ids back into text. |
+| `rerank` | Sort documents by relevance. `--top-n` keeps the best ones. |
+| `classify` | Pick the label that fits the text. |
+| `score` | Compare two texts. `--type` is `cosine`, `dot` or `euclidean`. |
+| `transcribe` | Speech to text. `--language`, `-l`. `--translate` gives English. |
+| `speak` | Text to speech. Needs `--out`, `-o`. Takes `--voice`. |
+| `voices` | List the voices. |
+| `ocr` | Read the text in a picture. |
+| `image` | Make a picture. Needs `--out`, `-o`. `--size` (`1024x1024`), `--steps` (`4`). |
+| `image-edit` | Change a picture. Needs `--out`, `-o`. `--steps`, `--strength` (`0.8`). |
+| `image-variations` | Make a variant. Needs `--out`, `-o`. `--steps`. |
+| `cancel` | Stop one request by id, or all with `--all`. |
 
-An M5-class Mac needs macOS 26.2 or newer for NAX. `yunshu doctor` reports when NAX is unavailable; other kernels still serve the model.
+## Measure speed and check answers
 
-## Starter models and disk space
+### yunshu bench
 
-`yunshu model starters` lists checkpoints with passing real-server checks, marks which fit this Mac and recommends one. `yunshu pull` checks the required disk space and the free-space reserve (`YUNSHU_CACHE_RESERVE_GB`, `YUNSHU_CACHE_RESERVE_PCT`) before downloading. Use `yunshu config set models_dir ~/models` to change the destination.
+```bash runnable
+yunshu bench latency -n 5
+yunshu bench throughput -c 8
+yunshu bench memory
+yunshu bench roofline
+```
 
-## Related
+| Command | What it does |
+|---|---|
+| `latency` | Time single requests. `--prompt` (`32`), `--max-tokens` (`64`), `--requests`, `-n` (`10`). |
+| `throughput` | Send requests together. `--concurrency`, `-c` (`4`), `--requests`, `-n` (`20`), `--max-tokens` (`128`). |
+| `memory` | Show the server's memory. |
+| `roofline` | GPU speed at several sizes. `--min`, `--max`, `--dtype`, `--steps`. |
+
+`latency`, `throughput` and `memory` take `--url`, `-u`. The first two also take `--model`, `-m`. `roofline` uses this Mac's GPU directly, so do not run it while a server is busy.
+
+### yunshu eval
+
+Asks a running server a few bundled questions and counts correct answers. Each set has 5 to 20 questions, so it shows that a model works, not how good it is. Choose `mmlu`, `gsm8k`, `hellaswag`, `truthfulqa`, `humaneval` or `all`. Without one you get the list. It takes `--url`, `-u`, `--model`, `-m` and `--sample`, `-n`.
+
+```bash runnable
+yunshu eval gsm8k --sample 5
+```
+
+### yunshu tune spec
+
+A model can be sped up by guessing several tokens ahead and checking them, called speculative decoding. This command times the ways available for your model and shows the fastest. It loads the model, so free the memory first.
+
+```bash runnable
+yunshu tune spec mlx-community/Qwen3.5-9B-MLX-4bit --write
+```
+
+| Option | What it does |
+|---|---|
+| `--write` | Save the fastest choice to your settings file. |
+| `--list` | List the choices without measuring. |
+| `--rows` | Numbers of simultaneous requests to test. Default `1,4`. |
+| `--tokens` | Answer lengths to test. Default `256,1024`. |
+| `--prompts` | Your own prompts file, one per line. |
+| `--drafters` | Also compare the helper models on disk. |
+| `--targets` | Also compare other quantized versions of the model. Never saved. |
+| `--models-dir` | Another folder to search. |
+| `--port` | Port for the temporary test servers. |
+| `--force` | Run even if memory looks too small. |
+
+## Use it in scripts
+
+`yunshu completion` prints a completion script for `zsh`, `bash` or `fish`. It does not edit your shell files.
+
+```bash runnable
+yunshu completion zsh > ~/.zfunc/_yunshu
+```
+
+These options work with the whole command:
+
+| Option | What it does |
+|---|---|
+| `--json` | Print one JSON result. May go anywhere on the line. |
+| `--url`, `-u` | Server address. Default `http://localhost:8000`, or `YUNSHU_GATEWAY_URL`. |
+| `--version`, `-V` | Print the version. |
+
+```bash runnable
+yunshu --json status
+```
+
+The exit code is 0 on success, 1 when something failed or no server answered, and 2 for a wrong option or value. `yunshu top` also uses 2 when it cannot read the server.
+
+If the server asks for a key, set `YUNSHU_API_KEY`. For a server on this Mac, `YUNSHU_AUTH_TOKEN` is used when no key is set. Requests to this Mac never go through a proxy.
+
+## Next steps
 
 - [Quickstart](/docs/getting-started/quickstart)
 - [Configuration](/docs/guides/configuration)
 - [Troubleshooting](/docs/guides/troubleshooting)
-
-`yunshu top --once` and `yunshu --json top` exit 2 when the snapshot cannot be read; other server-facing commands report connection failures as exit 1.

@@ -1,54 +1,64 @@
 ---
 title: Request classes
-description: How background requests (batches, evals, worker agents, title generation) yield to interactive ones on one GPU and one memory.
+description: How work that can wait, such as batches and evals, gives way to the requests a person is waiting for.
 ---
 
-A Mac serves the person in front of it first. Yunshu has two request classes: **interactive**, the default, and **background**. A background request runs only while no interactive request is being served, and gives its memory up when an interactive one needs it.
+One Mac has one GPU. Yunshu gives it to the person waiting first. Every request is either **interactive**, the default, or **background**. Background work runs only while no interactive request is being served.
 
-## Which requests are background
+## Mark work as able to wait
 
-| Source | How |
-|---|---|
-| An API key | Set its request class to **Can wait** on the console's Keys page, create it with `yunshu keys create NAME --background`, or `"class": "background"` in the [keys API](/docs/guides/auth-and-keys). |
-| One request | Send `X-Yunshu-Class: background`. |
-| Batches and evals | Always. |
-| opencode's title request | Recognized by its exact captured text. |
+Send the header with a request:
 
-Claude Code's subagents (`x-claude-code-request-class: subagent`) are interactive: they are never paused or stopped. Only when requests wait at the same time do other interactive requests start first, for 10 seconds at most. With an `X-Yunshu-Class` header that hint is ignored.
+```bash
+curl -s http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'X-Yunshu-Class: background' \
+  -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Summarize the log."}]}'
+```
 
-A client can only lower itself: `X-Yunshu-Class: interactive` on a background key stays background. An unknown value is a `400`. Realtime sessions are always interactive.
+A key can also be marked. On the console's Keys page choose **Can wait**, or run `yunshu keys create NAME --background`.
 
-The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and in the serve log.
+These are background without being asked:
 
-## Changing it while it runs
+- Batch API and eval lines;
+- a title request that opencode sends before a turn.
 
-`PATCH /v1/requests/{id}` with `{"class": "background"}` or `{"class": "interactive"}` changes a request that waits or runs; `{id}` is the `X-Request-Id` you sent. On the console: **Let it wait** and **Back to normal** in the menu of a row on the Requests page, and the **Can wait** switch beside the button in the Studio (it may be changed while the picture, speech or clip is made).
+A client can only lower itself. `X-Yunshu-Class: interactive` does not lift a key that is marked background. An unknown value is a `400`.
 
-The change counts at once. A reply that can wait stops at its last token and goes on from there, with the same text, once nothing interactive is served, also when it had to give its memory up meanwhile; without room for the copy of its state it runs on until there is. A picture, a speech reply or a clip stops between two steps. There is no "to the front": let the other request wait instead.
+## Change a running request
 
-A key may change its own requests. What a key's class, the header or an admin made background only an admin makes interactive. One request changes sides at most once a second.
+```bash
+curl -s -X PATCH http://localhost:8000/v1/requests/REQUEST_ID \
+  -H 'Content-Type: application/json' \
+  -d '{"class":"background"}'
+```
 
-## What happens on the GPU
+`REQUEST_ID` is the request's `X-Request-Id`. The console has **Let it wait** and **Back to normal** on a row of the Requests page, and a **Can wait** switch on the Create page.
 
-- A background text request waits in its model's queue. A streaming client gets progress comments with `"queue_reason": "background"`.
-- Its rows run on their own driver, which steps only while nothing interactive is served by any model in the process. An interactive request that arrives waits for the step already on the GPU, never for the background reply.
-- A new background turn does not begin until `YUNSHU_BACKGROUND_LINGER_S` (1.5 s) have passed since the last interactive request ended, so the next call of an agent's tool loop or a quick follow-up does not land in the middle of one. A turn that has begun is not held by this.
-- Background image, video, speech and embedding requests wait until nothing interactive is running before they start, and pause between two steps when something interactive arrives. One that an interactive request waits for (the same model makes one picture at a time, or memory is short) goes on.
-- Under continuous interactive use, background work does not progress. There is no share kept for it.
+A key may change its own requests. Only an admin can make interactive a request that its key, its header or an admin made background.
 
-## What happens to memory
+## What waiting means
 
-A paused row still holds its memory. When an interactive request is held for memory, the newest background row gives its memory back, one row at a time until the request fits:
+- A background text request waits in the queue. A stream gets progress comments with `"queue_reason": "background"`.
+- A running background reply pauses where it is and continues later from there.
+- A new background turn starts only after `YUNSHU_BACKGROUND_LINGER_S` (1.5) seconds with no interactive request, so the next call of an agent finds the GPU free.
+- A turn that has waited 3 minutes no longer waits for that quiet time. It starts in the next gap, however short.
+- Under constant interactive use, background work does not progress.
 
-- a row that has sent nothing goes back to the queue and starts again from its last stored checkpoint;
-- a reply in progress, streamed or not, is paused: it gives its memory back, and when there is room it reads its prompt and its own tokens again and goes on from the last one, with the same text. The client sees nothing but the pause.
+Background pictures, speech and clips start only when nothing interactive is running, and pause between steps.
 
-A reply ends with a retryable error (`503`) only when its model has to leave memory for another one, or when it cannot be read again (audio output of an omni model).
+## Memory
 
-Background rows use the prefix cache like any other. What they store is not protected as a live conversation, so memory pressure removes it before your conversations.
+A paused request still holds memory. If an interactive request needs it, background requests give theirs back, newest first. One that has sent nothing returns to the queue. A reply in progress is paused, then continues from its last token.
 
-`YUNSHU_QUEUE_LIMIT` holds for each class on its own, so background work never takes an interactive request's place.
+Cached prefixes written by background work are removed before your conversations' under pressure.
 
-## In the code
+`YUNSHU_QUEUE_LIMIT` counts each class separately.
 
-`serving/work_scheduler.py` has the rule (`POLICY`) and the process-wide state (`PRESENCE`), `yunshu_gateway/request_class.py` resolves the class, and `batch_runner.py` applies it (`RoundDriver.hand_over` moves a running row). Tests: `test_background_scheduling.py`, `test_request_class.py`, `test_interactive_only_unchanged.py`, `test_can_wait.py`, `test_row_hand_over.py`, `test_background_pause_real_model.py`.
+## Claude Code subagents
+
+A request marked `x-claude-code-request-class: subagent` stays interactive and is never paused. Only when requests are waiting together do others go first, for 10 seconds at most. An `X-Yunshu-Class` header overrides the hint.
+
+## Where the code is
+
+`serving/work_scheduler.py` holds the rules, `yunshu_gateway/request_class.py` reads the class, and `batch_runner.py` applies it. Background rows run on their own round driver, which `RoundDriver.hand_over` moves a row into or out of.

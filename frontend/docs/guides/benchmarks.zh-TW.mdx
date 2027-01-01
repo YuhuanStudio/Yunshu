@@ -1,13 +1,28 @@
 ---
 title: 效能實測
-description: 附檢查點、引擎版本、硬體與方法的既有基準結果。
+description: 標明版本的 Yunshu 與其他 Mac 推論伺服器的速度和記憶體比較，附機器與方法。
 ---
 
-這些測量標明實際執行的版本，是歷史證據，不是 0.2.0 的測量。
+這些表格是在同一台 Mac 上，Yunshu 和其他伺服器的比較。每一份結果都寫明實際執行的版本。它們是較早的結果，不是 0.2.0 的量測。
 
-## 0.1.8：Apple M5 Max 上的 Qwen4-35B-A3B oQ4e
+怎麼讀：
 
-檢查點 `Qwen4-35B-A3B-oQ4e-mtp`，雲樞與 oMLX 使用同一份。雲樞為 `e42118d65`（`0.1.8` 之後只加了型別修正）；oMLX 為 main `3cd3ec7c`（v0.8.6rc1 加一個提交）；Splash 為 1.7.7，使用預設值，其中包含它的 DFlash2 草稿模型（沒有關閉推測的開關），權重相同，並使用官方 `tokenizer.json` 與聊天範本（在 42 段測試文字上，token id 與檢查點自帶的分詞器一致）。Plain 列：雲樞 `YUNSHU_DRAFT=off`，oMLX 關閉推測。MTP 列：各引擎自己的 MTP。取 3 次重複的中位數，再取 2 輪的平均（雲樞 plain 與 MTP：1 輪，另一輪與高 CPU 負載的程序同時執行，已捨棄），每個工作一個伺服器，一次一個工作。差距欄在雲樞較好時為正（tok/s 較高、TTFT 或記憶體較低）。
+- `tok/s`（每秒寫出的字數）越高越好。`TTFT`（等第一個字的時間）越低越好。
+- 「冷」是伺服器第一次看到這段提示詞。「暖」是同一段已經讀過。
+- 百分比為正代表 Yunshu 比較好。
+
+## Apple M5 Max 上的 Qwen4-35B-A3B，版本 0.1.8
+
+模型是 `Qwen4-35B-A3B-oQ4e-mtp`，Yunshu 和 oMLX 用同一份。Yunshu 是 `e42118d65`，`0.1.8` 之後只多了型別修正。oMLX 是 main `3cd3ec7c`，也就是 v0.8.6rc1 加一個提交。
+
+Splash 是 1.7.7，用預設值。預設值包含它的 DFlash2 草稿器，而且沒有關閉推測的開關。它用相同的權重，配官方的 `tokenizer.json` 和聊天範本。在 42 段測試文字上 token id 完全一致。
+
+- Plain 列：Yunshu 設 `YUNSHU_DRAFT=off`，oMLX 關閉推測。
+- MTP 列：各伺服器自己的 MTP 推測。
+- 每個數值取 3 次重複的中位數，再取 2 輪平均。Yunshu 的 plain 和 MTP 只有 1 輪，另一輪和很忙的程式同時跑，已捨棄。
+- 一次只跑一個伺服器。
+
+表中的「ours」是 Yunshu，「spec」指推測。
 
 | cell | ours | oMLX | Splash | ours vs oMLX | ours vs Splash |
 |---|---|---|---|---|---|
@@ -30,28 +45,34 @@ description: 附檢查點、引擎版本、硬體與方法的既有基準結果�
 | peak memory at 1K (GiB) | 38.2 | 34.9 | 24.1 | -9.6% | -58.6% |
 | peak memory at 32K (GiB) | 40.4 | 36.8 | 24.8 | -9.9% | -63.2% |
 
-未進入 oMLX 個位數百分比（尚未達到）：8K 提示後的 decode（-12.0 %）與 128K 冷 TTFT（-21.3 %）。落後 oMLX 2 到 10 %：plain 與 MTP decode、並行列、32K 後的 decode、32K 以內的冷 TTFT，以及尖峰記憶體（1K 時高 9.6 %，32K 時高 9.9 %）。領先 oMLX：暖 TTFT（約 3x）與 128K 後的 decode。對 Splash（每一列都以開啟 DFlash2 推測的方式解碼），雲樞在所有 decode 格子都落後，Splash 的暖 TTFT 與尖峰記憶體也較低。以下各表是較早的 Qwen3.8-27B 比較，保留作為歷史。
+和 oMLX 相比，Yunshu 有兩處落後超過 10 %：8K 提示後的寫出速度（-12.0 %），以及 128K 冷啟動的第一個字（-21.3 %）。落後 2 到 10 % 的有：plain 和 MTP 的寫出速度、多個請求同時進行、32K 後的寫出速度、32K 以內的冷首字，以及記憶體尖峰（1K 時多 9.6 %，32K 時多 9.9 %）。
 
-## Qwen3.8-27B 比較，2026-11（歷史）
+Yunshu 在暖首字（約 3x）和 128K 後的寫出速度上贏過 oMLX。Splash 全程使用推測，每一列寫得都比 Yunshu 快，記憶體也用得少。它的暖首字也比較快。
 
-Apple M5 Max，128 GB 統一記憶體，Qwen3.8-27B 4-bit。雲樞 0.1.7.dev0 與其對照建置。完整比較執行於 2026-11-04 至 2026-11-08，記錄於 2026-11-09。其他引擎：TensorFold 1.1.8 與 1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3 與 0.7.3rc1、mlx-lm-server 0.32.2、mlx-vlm-server 0.7.11 和 mlx-serve 26.11.1。Kapitsa 0.2.26 與 LM Studio 已排除（見下文）。
+## Qwen3.8-27B，2026-11（較早）
 
-2026-10-19 的 27B 快照已被本次執行取代，此處不再重複。它作為帶日期的報告保留：[RELEASE_016 快照 2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md)。
-[0.1.5 快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md) 作為歷史保持不變。
+機器是 128 GB 記憶體的 Apple M5 Max，跑 4-bit 的 Qwen3.8-27B。版本是 Yunshu 0.1.7.dev0 和它的第二個建置。測試在 2026-11-04 到 2026-11-08 之間進行，2026-11-09 記錄。
 
-## 如何閱讀這些數字
+其他伺服器是 TensorFold 1.1.8 與 1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3 與 0.7.3rc1、mlx-lm-server 0.32.2、mlx-vlm-server 0.7.11 和 mlx-serve 26.11.1。Kapitsa 0.2.26 和 LM Studio 沒有列入，原因見下。
 
-- 每個數值是 2 或 3 次重複的中位數。許多雲樞項目另外進行了一次未計畫的第三次重複。
-- 研究有兩種口徑。STRICT 只有在雙方都通過每項審計檢查時才計入一列，因此只剩 18 個可比列，全部來自批次 B1。REF 還忽略兩項記帳性失敗：B2 中混用了兩個 harness 提交，以及一個未計畫的額外重複檔案。下列每個數字都是 REF 數字。在 REF 下，每個數字所用的雲樞一側只帶有 REF 豁免的檢查，重啟列除外（見其他項目）。
-- 已排除：所有 Kapitsa 項目（啟動的二進位雜湊與固定的不一致，因此不使用其 RAW 勝出結果）；tool-chat 解碼 tok/s（27 token 的回覆使計時視窗過短；tool-chat TTFT 保留）；128K 混合負載的逐列中位數（角色不同；採用彙總值）；重啟解碼 tok/s（不同引擎之間不可比）；LM Studio（從未執行）。
-- 百分比遵循研究口徑。正值表示雲樞更好。百分比取雲樞 main 與雲樞 pb2 中較好的一個，而顯示的雲樞數值為 main 欄（與 README 中數值相同）。當 pb2 更快時，顯示的比值可能與百分比不同。
-- 範圍：32K、64K 與 128K 的程式碼和散文提示詞，以及下文列出的並行、混合與重啟項目。該研究不能確立一般品質或一般排名。
+更早的測試保留為附日期的報告：[2026-10-19](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md) 和 [0.1.5](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md)。
 
-## 雲樞的定位
+### 哪些算數
 
-在完整矩陣中，REF 共有 114 個可比列。雲樞贏 17 列，輸 97 列：輸給 Splash（37）、TensorFold 1.1.8（36）、TensorFold 1.2.1（22）、llama.cpp（1）與 mlx-serve（1）。其中四十個失敗出現在 32K 及以上。
+- 每個數值是 2 或 3 次重複的中位數。
+- 用最嚴格的規則，只有 18 列能比較。下面的數字另外容許兩個記帳問題：測試程式版本混用，以及多出一個結果檔。
+- 沒列入的：Kapitsa，它的程式檔和預期的不符。工具呼叫的寫出速度，因為 27 token 的回覆太短，量不準。128K 混合測試的逐請求中位數，因為請求的角色不同。重新啟動後的寫出速度，因為各伺服器無法相比。LM Studio，從未執行。
+- 百分比取 Yunshu 兩個建置中較好的那個。表中顯示的 Yunshu 數值是 main 建置，兩者可能略有差異。
+- 提示詞是 32K、64K、128K 的程式碼和散文，加上「其他測試」列出的項目。它不能代表伺服器的整體排名，也不能說明回答品質。
 
-在程式碼提示詞上，TensorFold 在每個深度都領先 27B 解碼；在散文上，TensorFold 在 32K 與 64K 領先，Splash 在 128K 散文解碼領先。冷 TTFT 在 32K 與 64K 落後於 Splash，在 128K 領先。溫 TTFT 在 32K 領先，在 64K 與 128K 落後。後續輪（turn-2）TTFT 在每個深度都落敗，其中最大差距出現在 64K（程式碼 -61.5%）。
+## Yunshu 當時的位置
+
+全部 114 個可比列中，Yunshu 贏 17 列、輸 97 列。輸給 Splash（37）、TensorFold 1.1.8（36）、TensorFold 1.2.1（22）、llama.cpp（1）和 mlx-serve（1）。其中 40 個落敗在 32K 以上。
+
+- 程式碼上，TensorFold 在每個長度都寫得較快；散文則是 32K 和 64K。128K 的散文由 Splash 領先。
+- 冷首字在 32K 和 64K 比 Splash 慢，128K 比它快。
+- 暖首字在 32K 較快，64K 和 128K 較慢。
+- 追問的首字在每個長度都較慢，差距最大在 64K（程式碼 -61.5%）。
 
 ### 程式碼提示詞
 
@@ -74,28 +95,25 @@ Apple M5 Max，128 GB 統一記憶體，Qwen3.8-27B 4-bit。雲樞 0.1.7.dev0 �
 | 溫 TTFT s | 0.040 vs 0.082（llama.cpp b12061）：+105.0% | 0.127 vs 0.107（Splash）：-15.4% | 0.266 vs 0.150（Splash）：-41.4% |
 | 後續輪 TTFT s | 0.325 vs 0.126（TensorFold 1.1.8）：-47.5% | 0.467 vs 0.181（TensorFold 1.1.8）：-51.3% | 0.567 vs 0.324（TensorFold 1.2.1）：-31.5% |
 
-### 其他項目
+### 其他測試
 
-- 不同的 8K 提示詞，彙總解碼 tok/s，程式碼。雲樞 main（pb2）在 2、4 與 8 個並行請求下：
-  27.3（36.8）、33.0（38.5）與 37.1（39.1）。最佳競爭對手（REF）：TensorFold 1.2.1 42.3、TensorFold 1.2.1 45.1、
-  TensorFold 1.1.8 45.2。雲樞相對最佳：-13.1%、-14.7% 與 -13.5%。Kapitsa 已排除。
-- 混合 128K，程式碼，8 個並行（一個 128K 長請求和 7 個短請求）。彙總 tok/s：16.1（pb2 18.1），對比 Splash 17.7，+2.0%。長請求 TTFT：222.256 s（pb2 212.084 s），對比 Splash 224.558 s，+5.9%。逐列中位數不是同口徑比較，因此不予報告。
-- 近似相同快取下的 turn-2（研究中的 idle5 項目，程式碼，32K）：TTFT 0.983 s，已快取 32704 個 token；對比 TensorFold 1.1.8 的 0.070 s，已快取 33283 個 token，-92.9%。64K 與 128K 的 turn-2 在程式碼和散文上落後 31% 至 61%。
-- 程式碼 turn-2 解碼，32K：342.2 tok/s（pb2 347.0），對比 Splash 127.2，+168.9%。研究未解釋這一結果，因此不將其視為普遍結論。
-- 重啟，程式碼，32K：重啟 TTFT 32.868 s，對比 mlx-serve 26.11.1 的 0.313 s，-99.0%。兩個雲樞引擎在重啟後都顯示 0 個已快取 token（審計項 `cold_cache` 失敗），因此磁碟層還原未被證明。該重啟項已重新開啟。
-- 結構化輸出（json-schema，8K，冷解碼）：74.3 tok/s（pb2 24.0，未通過 engaged 模式），對比 TensorFold 1.1.8 的 163.8，-54.6%。
-- Flash-Next（Qwen4）不在本次比較之中。
+- 多個不同的 8K 程式碼提示詞同時進行，看總寫出速度。Yunshu main（第二建置）在 2、4、8 個請求時是 27.3（36.8）、33.0（38.5）和 37.1（39.1）。最好的其他伺服器：TensorFold 1.2.1 42.3、TensorFold 1.2.1 45.1、TensorFold 1.1.8 45.2。Yunshu 對最好的：-13.1%、-14.7% 和 -13.5%。
+- 一個 128K 請求加 7 個短請求，程式碼。總速度 16.1（第二建置 18.1），Splash 是 17.7：+2.0%。長請求首字 222.256 s（第二建置 212.084 s），Splash 是 224.558 s：+5.9%。
+- 快取量幾乎相同時的追問，程式碼，32K：0.983 s，快取 32704 個 token；TensorFold 1.1.8 是 0.070 s，快取 33283 個：-92.9%。64K 和 128K 的追問落後 31% 到 61%。
+- 32K 程式碼追問的寫出速度：342.2 tok/s（第二建置 347.0），Splash 是 127.2：+168.9%。原因不明，不要當成一般結論。
+- 重新啟動，程式碼，32K：首字 32.868 s，mlx-serve 26.11.1 是 0.313 s：-99.0%。兩個 Yunshu 建置重啟後都顯示 0 個快取 token，所以這裡沒有證明能從磁碟讀回快取。
+- JSON schema 輸出，8K，冷：74.3 tok/s（第二建置 24.0，受測功能沒有啟用），TensorFold 1.1.8 是 163.8：-54.6%。
+- Flash-Next（Qwen4）不在這次比較內。
 
-### 研究遺留的待辦事項
+### 這些結果沒有回答的
 
-- Kapitsa 必須重新固定版本（其二進位雜湊已變化），其項目才能計入。
-- 有 50 個項目帶有未計畫的 r2 檔案，需要做出決定，然後重新審計。
-- 為整個批次固定同一個 harness 提交（B2 混用了兩個）。
-- 重新執行 B1 中 pb2 在 32K 與 64K turn-2 的輪次時間異常值。
-- 執行 LM Studio，或將其從清單中移除。
-- 在真實解碼視窗上測量 tool-chat 解碼（27 token 的回覆使目前 tok/s 失去意義）。
+- Kapitsa 要先固定成同一個程式檔，結果才能算數。
+- 有 50 筆帶多餘檔案的結果，還需要決定並重新檢查。
+- 所有測試應使用同一版測試程式。
+- 第二建置在 32K 和 64K 的追問時間有異常值，應重跑。
+- 工具呼叫的寫出速度要用長於 27 token 的回覆才量得準。
 
-## 歷史
+## 接著看
 
-- 2026-10-19 的 27B 快照（TensorFold 1.1.0，llama.cpp b11721）：[RELEASE_016 快照](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_016_BENCHMARKS_2026-10-19.md)。已被上述 2026-11-04 至 2026-11-08 的比較取代。
-- 0.1.5 快照：[RELEASE_015 效能實測](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/benchmarks/RELEASE_015_BENCHMARKS.md)。
+- [改動怎麼檢查](/docs/developers/verification)
+- [模型支援](/docs/guides/model-support)

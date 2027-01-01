@@ -85,7 +85,7 @@ Claude Code, Codex, opencode and others start in a folder of yours, on a model r
 
 Pictures from words, changes to pictures, video with sound, speech, transcripts and the text in photographs. Everything you made is in one collection ([pictures](frontend/docs/guides/pictures.mdx), [video](docs/guides/VIDEO.md)).
 
-Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](frontend/docs/guides/pictures.mdx#install)).
+Pictures need two more steps: install the `imagegen` extra, then run `yunshu install imagegen` ([how](frontend/docs/guides/pictures.mdx)).
 
 ### Keep it together
 
@@ -135,14 +135,14 @@ The engine answers on `http://127.0.0.1:8000`. Programs written for OpenAI, Anth
 from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
-r = client.chat.completions.create(model="local", messages=[{"role": "user", "content": "Hello"}])
+r = client.chat.completions.create(model="mlx-community/Qwen3.5-9B-MLX-4bit", messages=[{"role": "user", "content": "Hello"}])
 ```
 
 ```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice, pictures and video: [API guide](docs/guides/API_SURFACE.md). Other computers at home can use it: start it with `--host 0.0.0.0` after you create a [key](frontend/docs/guides/auth-and-keys.mdx).
+Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice, pictures and video: [API guide](frontend/docs/api/overview.mdx). Other computers at home can use it: start it with `--host 0.0.0.0` after you create a [key](frontend/docs/guides/auth-and-keys.mdx).
 
 ## How it is built
 
@@ -186,7 +186,7 @@ Every model with what works and what does not: [Model support](frontend/docs/gui
 
 ## Your data
 
-Models run on your Mac. There is no account and no usage tracking, and diagnostics never contain what you wrote. Something leaves the machine only when you use what sends it: a model download, web search, a remote tool, an agent's own service, the update check.
+Models run on your Mac. There is no account and no usage tracking, and diagnostics never contain what you wrote. Something leaves the machine only when you use what sends it: a model download, web search, a remote tool, an agent's own service, the update check. A model's page in the console also asks Hugging Face about the model's public name, unless you set `YUNSHU_HUB_LOOKUP=0`.
 
 For now the conversations, notes and works you make in the browser are kept in that browser: use one browser, and export what must last.
 

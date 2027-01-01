@@ -1,335 +1,289 @@
 ---
 title: Messages
-description: Anthropic Messages API，支持工具、思考、图片、含引用的文档、token 计数与消息批量。
+description: 用 Anthropic Messages 格式生成回复。
 ---
 
-Yunshu 在 `POST /v1/messages`（也可用 `POST /messages`）提供 Anthropic Messages API，在 `POST /v1/messages/count_tokens` 提供 token 计数，并在 `/v1/messages/batches` 提供 Message Batches。官方 `anthropic` Python 与 TypeScript SDK 只要把 `base_url` 指向服务器根路径（不加 `/v1`）即可使用。Claude Code 等使用 Anthropic 规格的智能体也是以同样方式连接（见[智能体](/docs/guides/agents)）。
-
-请求会被转换成与 [Chat Completions](/docs/api/chat-completions) 相同的引擎路径，因此本机模型、前缀缓存与受限解码都是共用的。服务器端工具（`web_search_20250305`、`web_fetch_20250910`、MCP 连接器）请见[服务器端工具](/docs/api/server-tools)。
+这个路由按 Anthropic Messages 格式返回模型的下一条回复。Anthropic SDK 把 base URL 设为 `http://localhost:8000`（不加 `/v1`）就能用。
 
 <Endpoint method="POST" path="/v1/messages" />
-<Endpoint method="POST" path="/messages" />
 <Endpoint method="POST" path="/v1/messages/count_tokens" />
-<Endpoint method="POST" path="/messages/count_tokens" />
-<Endpoint method="POST" path="/v1/messages/batches" />
-<Endpoint method="GET" path="/v1/messages/batches" />
-<Endpoint method="GET" path="/v1/messages/batches/{batch_id}" />
-<Endpoint method="POST" path="/v1/messages/batches/{batch_id}/cancel" />
-<Endpoint method="DELETE" path="/v1/messages/batches/{batch_id}" />
-<Endpoint method="GET" path="/v1/messages/batches/{batch_id}/results" />
 
-<Callout type="info">
-配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。Anthropic SDK 以 `x-api-key` 发送密钥，服务器接受它来取代 `Authorization: Bearer`。单模型模式下 `model` 字段仅供参考：已加载的模型会响应任何名称（例如 `claude-sonnet-4-5`），响应中会原样带回你发送的名称。多模型模式下，可用 `YUNSHU_MODEL_ALIASES` 把这类名称对应到实际提供的模型。
-</Callout>
+两个路由不加 `/v1` 也能用。
 
-## 标头
-
-| 标头 | 行为 |
-| --- | --- |
-| `x-api-key` | 配置了 `YUNSHU_AUTH_TOKEN` 时，视为 bearer token。 |
-| `Authorization: Bearer ...` | 同样接受。 |
-| `anthropic-version` | 任何客户端都接受；不验证其值，也不会改变行为。 |
-| `anthropic-beta` | 接受，但不必要。MCP 连接器、结构化输出、Files API 等 beta 功能由请求正文驱动，而不是这个标头。 |
-
-## 请求
-
-### 内核字段
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `model` | string | 是 | 模型 id；单模型模式下仅供参考。 | 支持 |
-| `messages` | array | 是 | 非空的 `{role, content}` 列表。`content` 是字符串或区块列表。位于开头或对话中的 `system` 角色条目会被提升到系统提示。 | 支持 |
-| `max_tokens` | integer | 是 | 1 到 1048576。与 Anthropic API 相同为必填：省略会返回 `400` `invalid_request_error`（`max_tokens: Field required`）。 | 支持 |
-| `system` | string 或文本区块数组 | 否 | 系统提示。区块可带 `cache_control`。 | 支持 |
-| `temperature` | number | 否 | 0 到 2。省略时依次采用模型作者的建议值、`generation_config.json`、1.0。 | 支持 |
-| `top_p`、`top_k` | number、integer | 否 | `top_p` 为 0 到 1（省略时的取值方式同 `temperature`）；`top_k` 为 0 表示禁用。 | 支持 |
-| `stop_sequences` | array of string | 否 | 最多 16 个非空字符串。命中时回合结束，`stop_reason` 为 `"stop_sequence"`，命中的字符串放在 `stop_sequence`。 | 支持 |
-| `stream` | boolean | 否 | Server-Sent Events。 | 支持 |
-| `metadata` | object | 否 | 接受。 | 接受但忽略 |
-| `service_tier`、`container` | string、object | 否 | 接受，让 SDK 的请求能通过验证。 | 接受但忽略 |
-| `context_management` | object | 否 | 上下文编辑：`{"edits": [...]}`，支持 `clear_tool_uses_20250919`（`trigger` 以输入 token 或工具使用次数触发，另有 `keep`、`clear_at_least`、`exclude_tools`、`clear_tool_inputs`）与 `clear_thinking_20251015`（`keep`，只能是第一个 edit）。被清除的工具结果会变成 `[cleared]`。响应带有 `context_management.applied_edits`（流式时在 `message_delta`）；`count_tokens` 返回 `context_management.original_input_tokens`。`compact_20260112`（服务器端压缩）：输入超过 `trigger`（默认 `150000`、最小 `50000` 输入 token）时，由所服务的模型以和 Responses 压缩相同的机制摘要较早的轮次（`YUNSHU_COMPACT_MAX_TOKENS` 限制摘要长度）；回复以 `compaction` 块开头（流式为 `compaction_delta`，`usage.iterations` 列出压缩与消息两段），`instructions` 可引导摘要。`pause_after_compaction` 只返回该块，`stop_reason` 为 `compaction`。把块送回后，其前的内容全部丢弃；`content` 为 null 的块视为不做事。`count_tokens` 不会压缩。未知的 edit 类型返回 `400`。 | 支持 |
-
-### 思考
-
-| 参数 | 说明 | 状态 |
-| --- | --- | --- |
-| `thinking: {"type": "enabled", "budget_tokens": N}` | 打开思考并配置预算。`budget_tokens` 必须是小于 `max_tokens` 的正整数，否则 `400`。推理内容以 `thinking` 内容区块返回。 | 支持 |
-| `thinking: {"type": "disabled"}` | 关闭思考。 | 支持 |
-| 没有 `thinking` 字段 | 思考关闭，与 Anthropic API 相同（思考需主动开启）。 | 支持 |
-| `thinking: {"type": "adaptive"}` | 沿用模型模板的默认。 | 支持 |
-| `output_config.effort` | 对应到模板的推理强度。`reasoning_effort` 是 Yunshu 的写法。 | 支持 |
-
-思考能力取决于加载的模型。对于聊天模板本身不会思考的模型，`enabled` 会加入一段要求用 `<think>` 标签包住推理的指示，并限制回复开头照做，因此仍会返回 `thinking` 区块。强制的 `tool_choice`（`any` 或 `tool`）会关闭思考，因为 Anthropic 也不允许两者并用。思考区块的 `signature` 为空字符串；没有 redacted thinking 区块。
-
-### 工具
-
-| 参数 | 类型 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| `tools` | array | 自订工具 `{name, description, input_schema}`。 | 支持 |
-| `tool_choice` | object 或 string | `{"type": "auto"}`、`{"type": "any"}`、`{"type": "tool", "name": "..."}`、`{"type": "none"}`。`disable_parallel_tool_use: true` 会把回复限制为一次调用。强制选择通过受限解码落实；调用了非指定工具的结果会被丢弃。 | 支持 |
-| `tools[].cache_control` | object | 参与缓存计算（见下）。 | 支持 |
-| `bash_*`、`text_editor_*`、`memory_*`、`computer_*` 等类型工具 | object | 只以 `type` 与 `name` 声明。Yunshu 会补上文档记载的 `input_schema`，让本机模型能生成有效的 `tool_use`；由你的客户端执行工具并送回 `tool_result`。`computer_*` 支持 `display_width_px`、`display_height_px`、`display_number` 与 `enable_zoom`。较新的 `computer_toolset_20260801` 协定尚未实作。 | 部分支持 |
-| `web_search_*`、`web_fetch_*`、`mcp_toolset` 与顶层 `mcp_servers` | array | 由服务器执行。见[服务器端工具](/docs/api/server-tools)。 | 支持 |
-| `code_execution_*` | object | 选择性启用：在本机的沙箱运行时（`srt`）中运行 bash、文本编辑器与 Python，并支持程序化工具调用。`YUNSHU_CODE_EXECUTION=1` 开启；关闭时该请求返回 `400` 并指出名称，开启但缺少 srt 时返回 `503`。参见[代码执行指南](/docs/guides/code-execution)。 | 部分支持 |
-
-客户端工具的结果与官方 API 一样，以用户消息中的 `tool_result` 区块送回。`tool_result` 可包含文本与图片区块。
-
-### 内容区块
-
-| 区块 | 说明 | 状态 |
-| --- | --- | --- |
-| `text` | 纯文本，可带 `cache_control`。 | 支持 |
-| `image` | `source` 类型为 `base64`（png、jpeg、gif、webp）、`url`（会依 SSRF 规则检查；私有地址与非 HTTP(S) 的 URL 是 `400`）或 `file`（[文件](/docs/api/files) id）。需要视觉语言模型；纯文本模型会回 `400`。 | 支持 |
-| `document` | `source` 类型为 `text`（`text/plain`）、`content`（文本与图片区块）、`base64` PDF（最大 32 MiB、100 页、不得设打开密码）、`url`（PDF；会挡掉私有地址）或 `file`。支持 `title`、`context` 与 `citations: {"enabled": true}`。会读取文本层；视觉模型还会收到页面图像，只有图像的 PDF 需要视觉模型。单个文档的文字上限为 800 万字符（超过返回 413）；放不放得进模型由上下文窗口决定。 | 支持 |
-| `tool_use`、`tool_result` | 客户端工具往返。 | 支持 |
-| `thinking` | 推理模型会返回；也接受放回助理回合。 | 支持 |
-| `server_tool_use`、`web_search_tool_result`、`web_fetch_tool_result`、`mcp_tool_use`、`mcp_tool_result` | 由服务器端工具返回；也接受放回历史。 | 支持 |
-| `search_result`、`container_upload`、`redacted_thinking` | 不会解读。 | 暂不支持 |
-
-#### 引用
-
-`document` 区块设了 `citations: {"enabled": true}` 时，模型会看到附有精确字符偏移的文档，并被要求标记来源。标记会对照真实文档验证，再转成公开格式：`char_location`（文本）、`page_location`（PDF）或 `content_block_location`（content 文档），各自带 `cited_text`、`document_index` 与 `document_title`。标记超出文档范围，或引用了未启用引用的文档时，请求会以 `502` 失败（流式时为 SSE `error` 事件），而不是返回捏造的引用。流式中，引用以 `citations_delta` 事件送达。引用品质取决于本机模型是否遵循标记指示。
-
-### 结构化输出与引擎控制
-
-| 参数 | 说明 | 状态 |
-| --- | --- | --- |
-| `output_config.format` / `output_format` | `{"type": "json_schema", "schema": {...}}` 把解码限制在该 schema。 | 支持 |
-| `cache_control`（顶层、区块层级） | 标记前缀缓存断点（见下）。 | 支持 |
-| `json_schema`、`response_format`、`grammar` | Yunshu 的受限解码扩展（`json_object`、`json_schema`；`regex`、`choice`、`cfg` 语法）。 | 扩展 |
-| `min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`logit_bias`、`seed`、`stop_token_ids`、`min_tokens`、`ignore_eos`、`suppress_tokens`、`xtc_probability`、`xtc_threshold`、`logprobs`、`top_logprobs`、`lora_adapter`、`spec_decode`、`timeout` | 与其他路由共用的引擎控制。 | 扩展 |
-
-### 提示缓存
-
-在系统区块、消息、工具定义或文档上加 `cache_control: {"type": "ephemeral"}`，可标记缓存断点。Yunshu 的前缀缓存是自动的；这些提示告诉它持久断点在哪里。用量会报告拆分：`cache_read_input_tokens` 是重用的前缀，`cache_creation_input_tokens` 是这个回合写入的可缓存前缀（到最后一个断点为止），`input_tokens` 是其余部分，三者相加等于提示长度。见[提示缓存](/docs/guides/prompt-caching)。
-
-## 示例
-
-<Tabs items={["curl", "Python", "TypeScript"]}>
-<Tab value="curl">
+## 发送请求
 
 ```bash
 curl http://localhost:8000/v1/messages \
   -H "Content-Type: application/json" \
-  -H "x-api-key: sk-local" \
   -H "anthropic-version: 2023-06-01" \
   -d '{
-    "model": "local",
+    "model": "Qwen3.5-9B-MLX-4bit",
     "max_tokens": 256,
-    "system": "You are concise.",
-    "messages": [{"role": "user", "content": "Name three primary colors."}]
+    "messages": [{"role": "user", "content": "Name three prime numbers."}]
   }'
 ```
 
-</Tab>
-<Tab value="Python">
-
-```python
-import anthropic
-
-client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
-
-message = client.messages.create(
-    model="local",
-    max_tokens=256,
-    messages=[{"role": "user", "content": "Name three primary colors."}],
-)
-print(message.content[0].text)
-print(message.usage.input_tokens, message.usage.output_tokens)
-```
-
-</Tab>
-<Tab value="TypeScript">
-
-```ts
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ baseURL: "http://localhost:8000", apiKey: "sk-local" });
-
-const stream = client.messages.stream({
-  model: "local",
-  max_tokens: 256,
-  messages: [{ role: "user", content: "Write a haiku about rain." }],
-});
-stream.on("text", (t) => process.stdout.write(t));
-const final = await stream.finalMessage();
-console.log(final.stop_reason);
-```
-
-</Tab>
-</Tabs>
-
-### 工具使用
-
-```python
-tools = [{
-    "name": "get_weather",
-    "description": "Current weather for a city",
-    "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
-}]
-msgs = [{"role": "user", "content": "Weather in Taipei?"}]
-r1 = client.messages.create(model="local", max_tokens=512, tools=tools, messages=msgs)
-use = next(b for b in r1.content if b.type == "tool_use")
-msgs += [
-    {"role": "assistant", "content": r1.content},
-    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use.id, "content": "24 C, clear"}]},
-]
-r2 = client.messages.create(model="local", max_tokens=512, tools=tools, messages=msgs)
-print(r2.content[0].text)
-```
-
-### 图片
-
-```python
-import base64
-
-data = base64.b64encode(open("photo.png", "rb").read()).decode()
-r = client.messages.create(
-    model="local",
-    max_tokens=200,
-    messages=[{
-        "role": "user",
-        "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
-            {"type": "text", "text": "What is in this picture?"},
-        ],
-    }],
-)
-```
-
-### 含引用的文档
-
-```python
-r = client.messages.create(
-    model="local",
-    max_tokens=300,
-    messages=[{
-        "role": "user",
-        "content": [
-            {
-                "type": "document",
-                "source": {"type": "text", "media_type": "text/plain", "data": "The moon orbits Earth every 27.3 days."},
-                "title": "Moon facts",
-                "citations": {"enabled": True},
-            },
-            {"type": "text", "text": "How long is the moon's orbit?"},
-        ],
-    }],
-)
-for block in r.content:
-    print(block.text, getattr(block, "citations", None))
-```
-
-### 思考
-
-```python
-r = client.messages.create(
-    model="local",
-    max_tokens=2048,
-    thinking={"type": "enabled", "budget_tokens": 1024},
-    messages=[{"role": "user", "content": "Is 91 prime?"}],
-)
-for block in r.content:
-    print(block.type)  # thinking, then text
-```
-
-### 计算 token
-
-```python
-n = client.messages.count_tokens(
-    model="local",
-    messages=[{"role": "user", "content": "Hello"}],
-)
-print(n.input_tokens)
-```
-
-## 响应
+响应（节选）：
 
 ```json
 {
-  "id": "msg_4f1c2a7e9b3d4c5a6e7f8091",
+  "id": "msg_7a2c9e0b4d1f48c6a5b3e21d",
   "type": "message",
   "role": "assistant",
-  "model": "local",
-  "content": [
-    { "type": "text", "text": "Red, yellow and blue." }
-  ],
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "content": [{"type": "text", "text": "2, 3 and 5."}],
   "stop_reason": "end_turn",
   "stop_sequence": null,
   "usage": {
-    "input_tokens": 21,
-    "output_tokens": 8,
+    "input_tokens": 17,
     "cache_creation_input_tokens": 0,
-    "cache_read_input_tokens": 0
+    "cache_read_input_tokens": 0,
+    "output_tokens": 9,
+    "service_tier": "standard"
   }
 }
 ```
 
-`stop_reason` 为 `end_turn`、`max_tokens`（生成因超时或内存保护而中断时也用这个值）、`stop_sequence`、`tool_use`，或 `pause_turn`（服务器端工具循环达到迭代上限；见[服务器端工具](/docs/api/server-tools)）。模型有推理时，会有 `usage.output_tokens_details.reasoning_tokens`。服务器端工具请求另有 `usage.server_tool_use`。
+用 Python 做同样的事，改为流式：
 
-### 计算 token
+```python
+import anthropic
 
-`POST /v1/messages/count_tokens` 接受与 `POST /v1/messages` 相同的正文，返回 `{"input_tokens": N}`。它的提示渲染方式与生成时相同（系统提示含被提升的 `system` 消息、工具、思考指示、文档、文件），并通过聊天模板计算，因此数字会与实际调用的 `input_tokens` 一致。每张图片按其尺寸依模型的图片处理方式估算（无法判断时按 576 个 token 计）。
+client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="not-needed")
 
-### 消息批量
+with client.messages.stream(
+    model="Qwen3.5-9B-MLX-4bit",
+    max_tokens=256,
+    messages=[{"role": "user", "content": "Write a haiku about autumn."}],
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
 
-批量由背景工作进程执行，该进程通过 loopback 调用本服务器，并在重启后恢复。`POST /v1/messages/batches` 接受 `{"requests": [{"custom_id", "params"}]}`，其中 `params` 是一般的 Messages 正文（`model`、`max_tokens`、`messages` 必填）；`custom_id` 必须符合 `^[a-zA-Z0-9_-]{1,64}$` 且不得重复，最多 100000 个请求。批量对象的 `type` 为 `message_batch`，并有 `processing_status`（`in_progress`、`canceling`、`ended`）、`request_counts`、时间戳与 `results_url`。列表可用 `limit`（1-1000）、`after_id`、`before_id`。结果（`GET .../results`）为 JSONL，批量结束后才能取得（之前是 `409`）。取消已结束的批量，或删除仍在处理的批量，都是 `400`。OpenAI 风格的批量 API 见[批量](/docs/api/batches)。
+## 请求字段
 
-## 流式
+服务器不认识的字段会忽略。`anthropic-version` 请求头可省略。版本 `2026-10-21` 起，assistant 消息里的 `document` 块和 user 消息里的 `citations` 会被拒绝。
 
-`stream: true` 时，服务器依 Anthropic 的顺序发送 Server-Sent Events：
+### 模型与对话
 
-1. `message_start`（`content` 为空的消息，以及提示的 `usage`）
-2. 每个区块：`content_block_start`、一个以上的 `content_block_delta`、`content_block_stop`。delta 类型有 `thinking_delta`（思考区块先出现）、`text_delta`、`input_json_delta`（工具参数，以部分 JSON 流式）与 `citations_delta`（含引用的文档、服务器端工具结果）。
-3. `message_delta`，含 `delta.stop_reason`、`delta.stop_sequence` 与累计的 `usage`
-4. `message_stop`
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `model` | string | 必填 | 要用的模型。见 [model 字段](/docs/api/overview#选择模型)。 |
+| `messages` | array | 必填 | 对话内容，`role` 为 `user` 或 `assistant`。 |
+| `system` | string 或内容块 | 无 | 给模型的指示。 |
+| `context_management` | object | 无 | [缩短很长的历史](#缩短很长的历史)。 |
 
-长时间预填或服务器工具运行期间没有内容的流会发送 `event: ping` 事件（以及注释行），让在空闲计时中忽略注释的客户端保持连接。流式开始后的失败是单一的 `event: error`，内容为 `{"type": "error", "error": {"type", "message"}}`，之后不会再有 `message_delta` 或 `message_stop`。中断连接会取消生成。
+`messages` 开头的 `system` 消息会并入 `system`。
+
+### 长度与停止
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `max_tokens` | 整数 1 到 1048576 | 必填 | 回复最长长度，含思考。 |
+| `stop_sequences` | array | 无 | 最多 16 个非空停止字符串。 |
+| `stop_token_ids` | 整数数组 | 无 | 最多 16 个停止 token id。 |
+| `min_tokens` | 整数 | 0 | 不到这么多 token 不会结束。 |
+| `ignore_eos` | boolean | `false` | 遇到结束 token 仍继续。 |
+| `timeout` | 1 到 600 秒 | 未设 | 到时用已生成的内容结束，原因为 `max_tokens`。 |
+| `server_timeout_minutes` | 整数 15 到 60 | 无 | 整个请求的截止时间。 |
+
+上限超过 context window（模型一次能看的长度）剩余空间时会自动缩小，`x_yunshu.budget` 会说明。
+
+### 采样
+
+没传的字段依次采用模型厂商的建议值、模型的 `generation_config.json`、下表的值。
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `temperature` | 0 到 2 | 1.0 | 0 表示总是选概率最高的 token。 |
+| `top_p` | 0 到 1 | 1.0 | Nucleus 采样。 |
+| `top_k` | 整数 | 0 | 0 为关闭。 |
+| `min_p` | 0 到 1 | 0 | 丢掉概率很低的 token。 |
+| `repetition_penalty` | 0 到 2 | 1.0 | 惩罚最近出现过的 token。 |
+| `frequency_penalty`、`presence_penalty` | -2 到 2 | 0 | 对已生成 token 的惩罚。 |
+| `logit_bias` | object | 无 | token id 到偏置值，各 -100 到 100。 |
+| `seed` | 整数 | 无 | 让采样可复现。 |
+
+还接受 `xtc_probability`、`xtc_threshold`、`suppress_tokens`、`chinese_english_penalty`，以及[额外采样器](/docs/api/extensions#额外采样器)的 `typical_p`、`mirostat*`、`dry_*`。
+
+### 推理
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `thinking` | object | 关闭 | `{"type": "enabled", "budget_tokens": N}`、`adaptive` 或 `disabled`。 |
+| `thinking.display` | string | 显示 | `summarized` 显示，`omitted` 和 `updates` 隐藏文本。 |
+| `output_config.effort` | string | 未设 | `low`、`medium`、`high`、`xhigh`、`max`。 |
+| `reasoning_effort` | string | 未设 | 同上，优先于 `output_config.effort`。 |
+
+不传 `thinking`，模型就不思考。这点和 Chat Completions 不同。`budget_tokens` 必须小于 `max_tokens`。`adaptive` 沿用模型自己的设置，但强制调用工具时关闭思考。
+
+响应里的 `thinking` 块可以在下一次请求发回。
+
+### 工具
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `tools` | array | 无 | 你的工具：`name`、`description`、`input_schema`。 |
+| `tool_choice` | object | `auto` | `auto`、`any`、带 `name` 的 `tool`，或 `none`。 |
+| `tool_choice.disable_parallel_tool_use` | boolean | `false` | 最多一个调用。 |
+
+```json
+{
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "max_tokens": 1024,
+  "tools": [{
+    "name": "get_weather",
+    "description": "Current weather for a city",
+    "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+  }],
+  "messages": [{"role": "user", "content": "What is the weather in Taipei?"}]
+}
+```
+
+调用以 `tool_use` 块返回。把那条回复加进 `messages`，再附上结果：
+
+```json
+{"role": "user", "content": [
+  {"type": "tool_result", "tool_use_id": "toolu_1a2b3c4d5e6f", "content": "24 C"}
+]}
+```
+
+`is_error: true` 告诉模型工具失败了。`bash_*`、`text_editor_*`、`memory_*` 和 computer toolset 只写类型就能用，由你的程序执行。
+
+`web_search_*`、`web_fetch_*`、`code_execution_*`、`mcp_toolset` 和 `mcp_servers` 由服务器执行，见[服务器端工具](/docs/api/server-tools)。`container` 属于代码执行。
+
+### 结构化输出
+
+| 字段 | 作用 |
+| --- | --- |
+| `output_config.format` | `{"type": "json_schema", "schema": {...}}`。 |
+| `output_format` | 同一件事的旧 beta 名称。 |
+| `json_schema`、`response_format`、`grammar`、`structured_outputs` | 同 [chat completions](/docs/api/chat-completions#结构化输出)。 |
+
+`output_config.format` 只接受 `json_schema`。
+
+### Log probabilities
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `logprobs` | boolean | `false` | 附在非流式响应的第一个文本块上。 |
+| `top_logprobs` | 整数 0 到 20 | 未设 | 需配合 `logprobs`。 |
+
+### 其他字段
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `stream` | boolean | `false` | 边写边发事件。 |
+| `cache_control` | object | 无 | 缓存点，见下文。 |
+| `cache_salt` | 最长 256 字符 | 无 | salt 不同则不共用缓存。 |
+| `spec_decode` | boolean | `false` | 请求推测解码。 |
+| `lora_adapter` | string | 无 | 已注册的 adapter，限纯文本模型。 |
+| `resumption` | object | 无 | `{"type": "enabled"}` 会丢掉因 `max_tokens` 截断的块。 |
+
+未变动的开头会自动复用。`cache_control`（`ephemeral`，`ttl` 为 `5m` 或 `1h`）指定保留到哪里，可放在请求上或最多四个块上。见[提示词缓存](/docs/guides/prompt-caching)。
+
+### 接收但无效果，或会拒绝
+
+- `metadata`、`service_tier`、`stream_options` 无效果。
+- 不需要 `anthropic-beta` 请求头。
+- 该路由忽略 `keep_alive`。
+- `resumption.token` 返回 `400`。
+- `logits_processors` 非空返回 `400`。
+
+## 可以发送的内容
+
+| 块 `type` | 内容 |
+| --- | --- |
+| `text` | 文本 |
+| `image` | `base64`、`url` 或 `file` 类型的 `source` |
+| `document` | 文本、PDF 或 content 来源，或 Files API 文件，可选引用 |
+| `tool_use`、`tool_result` | 调用与结果，结果里可含图片 |
+| `thinking` | 之前的推理 |
+
+```json
+{"role": "user", "content": [
+  {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo..."}},
+  {"type": "text", "text": "What is in this picture?"}
+]}
+```
+
+把图片发给看不了图的模型返回 `400`。指向本机或私有网络的图片网址会被拒绝。文档上限 32 MiB。
+
+## 响应内容
+
+| 字段 | 含义 |
+| --- | --- |
+| `content` | 内容块：`thinking`、`text`、`tool_use`。 |
+| `stop_reason` | `end_turn`、`max_tokens`、`stop_sequence`、`tool_use`、`compaction`。 |
+| `stop_sequence` | 命中的字符串。 |
+| `usage.input_tokens` | 既未从缓存读取、也未写入缓存的提示词 token。 |
+| `usage.cache_read_input_tokens` | 不用重读的提示词 token。 |
+| `usage.cache_creation_input_tokens` | 存到最后一个缓存点的 token。 |
+| `usage.output_tokens` | 回复 token，含思考。 |
+| `usage.x_yunshu` | 见[响应统计](/docs/api/extensions#响应统计)。 |
+
+## 流式输出
+
+设 `stream: true` 会收到这些事件：
+
+```text
+event: message_start
+event: content_block_start
+event: content_block_delta
+event: content_block_stop
+event: message_delta
+event: message_stop
+```
+
+`content_block_delta` 带 `text_delta`、`thinking_delta`、`signature_delta` 或 `input_json_delta`。`ping` 事件用于保持连接。中途失败会发 `error` 事件。
 
 ## 错误
 
-错误使用 Anthropic 的格式；这些路径上由验证与限流层生成的拒绝也是如此：
-
 ```json
-{ "type": "error", "error": { "type": "invalid_request_error", "message": "messages: field is required and cannot be empty" } }
+{"type": "error", "error": {"type": "invalid_request_error", "message": "max_tokens: Field required"}}
 ```
 
-| 状态 | `error.type` | 原因 |
+| 状态码 | `error.type` | 何时发生 |
 | --- | --- | --- |
-| `400` | `invalid_request_error` | 正文无效（`messages` 为空、`thinking.budget_tokens` 不小于 `max_tokens`、`stop_sequences` 超过 16 个）、提示超出上下文窗口、把图片送给纯文本模型、被挡掉的 URL、无法读取的文档、模型不支持所要求的功能。 |
-| `401` | `authentication_error` | 配置了 `YUNSHU_AUTH_TOKEN` 时，密钥缺少或错误。 |
-| `403` | `permission_error` | 密钥没有该模型的权限。 |
-| `404` | `not_found_error` | 多模型模式下未知的模型，或未知的文件 id、批量 id。 |
-| `413` | `request_too_large` | 提示太大无法预填充，或文档过大。 |
-| `429` | `rate_limit_error` | 触发了已配置的限制。 |
-| `500` | `api_error` | 内部错误。 |
-| `502` | `api_error` | 模型生成的文档引用未通过验证。 |
-| `503` / `529` | `overloaded_error` | 没有加载模型，或服务器已满载。 |
+| 400 | `invalid_request_error` | 字段无效，或提示词放不下。 |
+| 401 | `authentication_error` | 缺少密钥或密钥错误。 |
+| 403 | `permission_error` | 这个密钥不能做这件事。 |
+| 404 | `not_found_error` | 没有这个模型或文件。 |
+| 413 | `request_too_large` | 请求超过 32 MiB。 |
+| 429 | `rate_limit_error` | 请求太多。 |
+| 500 | `api_error` | 生成失败。 |
+| 503 | `overloaded_error` | 内存不足，或模型暂时加载不了。 |
+| 504 | `timeout_error` | 超过你给的截止时间。 |
+| 507 | `overloaded_error` | 内存放不下。 |
 
-## 支持状况
+提示词放不下时消息是 `prompt is too long: N tokens > M maximum`。Claude Code 读到它就会自动压缩历史。
 
-| 功能 | 状态 |
-| --- | --- |
-| Messages，流式与非流式 | <Support status="supported">支持</Support> |
-| `count_tokens` | <Support status="supported">支持</Support> |
-| 消息批量 | <Support status="supported">支持</Support> |
-| 工具、`tool_choice`、平行工具调用控制 | <Support status="supported">支持</Support> |
-| `bash`、`text_editor`、`memory`、`computer` 客户端工具 | <Support status="partial">提供 schema；由客户端执行</Support> |
-| `thinking` enabled、disabled、adaptive | <Support status="supported">支持</Support> |
-| 图片（base64、url、file） | <Support status="supported">支持（需视觉模型）</Support> |
-| 文档与引用 | <Support status="supported">支持</Support> |
-| 服务器端工具：网络搜索、网页抓取、MCP 连接器 | <Support status="supported">支持</Support> |
-| `cache_control` | <Support status="partial">提示与计算；缓存本身是自动的</Support> |
-| `metadata`、`service_tier`、`container` | <Support status="partial">接受但忽略</Support> |
-| `context_management`（`clear_tool_uses`、`clear_thinking`） | <Support status="supported">已应用并报告 `applied_edits`</Support> |
-| 代码执行 | <Support status="partial">需手动开启（`YUNSHU_CODE_EXECUTION`）</Support> |
-| 托管的记忆工具、`search_result` 区块、签名或 redacted thinking | <Support status="unsupported">暂不支持</Support> |
+## 缩短很长的历史
 
-## 相关页面
+`context_management.edits` 支持：
 
+- `clear_thinking_20251015` 移除旧的思考，必须排第一个。
+- `clear_tool_uses_20250919` 替换旧的工具结果。输入达到 100000 token 时启动，保留最后 3 个。
+- `compact_20260112` 让模型总结之前的回合。阈值最少 50000 token，默认 150000。
+
+响应会附 `context_management.applied_edits`。
+
+## 计算 token
+
+```bash
+curl http://localhost:8000/v1/messages/count_tokens \
+  -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "messages": [{"role": "user", "content": "Hi"}]}'
+```
+
+```json
+{"input_tokens": 12}
+```
+
+body 与 `/v1/messages` 相同，不需要 `max_tokens`。
+
+## 下一步
+
+- [Message batches](/docs/api/batches)
 - [服务器端工具](/docs/api/server-tools)
-- [Chat Completions](/docs/api/chat-completions)
-- [文件](/docs/api/files)
-- [批量](/docs/api/batches)
-- [智能体](/docs/guides/agents)
-- [提示缓存](/docs/guides/prompt-caching)
+- [API 总览](/docs/api/overview)

@@ -1,14 +1,11 @@
 ---
 title: MCP
-description: Yunshu as an MCP server (JSON-RPC over HTTP) that exposes generation, speech and image tools, plus routes that report the MCP client pool.
+description: Call your local models as MCP tools, and manage the MCP servers Yunshu connects to.
 ---
 
-Yunshu speaks the Model Context Protocol in two directions.
+MCP (Model Context Protocol) is a common way for programs to offer tools to a model. Yunshu works in both directions. Other agents can call your local models as tools, and Yunshu can connect to tool servers for its own models.
 
-- As an **MCP server**, `POST /v1/mcp` accepts JSON-RPC 2.0 requests and exposes the local models as tools: text generation, speech synthesis and image generation. Any MCP-capable agent can use your local models this way.
-- As an **MCP client**, Yunshu can connect at startup to MCP tool servers you configure and report discovered tools, apply live configuration edits and manage sign-ins through admin routes.
-
-Calling remote MCP servers from a Messages or Responses request (the `mcp_servers` and `mcp` tool features) is a separate feature, described in [Server tools](/docs/api/server-tools).
+To connect a server and sign in, follow [Remote MCP servers](/docs/guides/remote-mcp). It includes a complete example with pictures and videos. This page is the reference.
 
 <Endpoint method="POST" path="/v1/mcp" />
 <Endpoint method="DELETE" path="/v1/mcp" />
@@ -28,57 +25,16 @@ Calling remote MCP servers from a Messages or Responses request (the `mcp_server
 <Endpoint method="DELETE" path="/v1/yunshu/mcp/servers/{name}/login/{attempt_id}" />
 <Endpoint method="POST" path="/v1/yunshu/mcp/servers/{name}/logout" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists; send `Authorization: Bearer <token>` or `x-api-key`. An authentication or permission failure on `POST /v1/mcp` is returned as a JSON-RPC error object (code `-32600`) with the HTTP status, so MCP clients can parse it. Keys that are restricted to certain models are also checked for the `generate`, `synthesize_speech` and `generate_image` tools.
-</Callout>
+## Call Yunshu as an MCP server
 
-## The MCP server
-
-### Protocol
-
-One endpoint, `POST /v1/mcp` (streamable HTTP), serves these protocol versions. The client's version is used when Yunshu serves it.
-
-| Version | How it works |
-| --- | --- |
-| `2026-07-28` | No handshake and no session. Every request names its version and capabilities in `params._meta` and repeats them in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers. `server/discover` lists what the server does. |
-| `2025-03-26`, `2025-06-18`, `2025-11-25` | `initialize` first. The answer carries an `Mcp-Session-Id` header; a session belongs to the key that opened it, and `DELETE /v1/mcp` ends it. An unknown or ended session gets `404`, after which a client initializes again (also after a server restart). A request without the header is served too. |
-| `2024-11-05` | `initialize` without a session. The older HTTP+SSE form works as well: `GET /v1/mcp/sse` names the address to post to, and the replies arrive on that stream. `initialize` with an unknown version is answered with `2025-11-25`. |
-
-- A `tools/call` that takes longer than half a second is answered as an event stream when the client accepts `text/event-stream`: a `notifications/progress` every few seconds if the request has a `progressToken` (elapsed time; the total is not known), else a comment that keeps the connection open, then the result.
-- To cancel: close the response, or send `notifications/cancelled` (versions with a handshake, same key and same session). The model stops generating.
-- A request from a web page is refused with `403` unless its `Origin` is local, the server's own or in `YUNSHU_CORS_ORIGINS`.
-- A message without an `id` is a notification and gets `202 Accepted`.
-
-Methods:
-
-| Method | Behavior |
-| --- | --- |
-| `initialize`, `notifications/initialized`, `ping` | Versions with a handshake only. |
-| `server/discover` | `2026-07-28` only. |
-| `tools/list`, `tools/call` | The tools below. An unknown tool is error `-32602`. |
-| `resources/list`, `resources/read`, `resources/templates/list` | One resource per registered model, `yunshu://models/<model id>` (model info as JSON text); none in single-model mode. No templates. |
-| `prompts/list`, `prompts/get` | Four built-in prompt templates: `summarize` (`text`), `translate` (`text`, `target_language`), `code_review` (`code`, `language`) and `explain` (`concept`). |
-
-Batches (a JSON array) are not supported. The server sends no requests of its own to the client (no sampling, elicitation or roots), has no list-change or resource subscriptions, and does not resume a broken stream.
-
-### Tools
-
-| Tool | Arguments | Result |
-| --- | --- | --- |
-| `generate` | `messages` (array of `{role, content}`, required), `model` (omitted: the default model), `max_tokens` (512, at most 8192), `temperature` (omitted: the model's own value, else 1.0), `top_p`, `top_k`, `min_p`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `enable_thinking`, `seed`, `stop` | The text, and the same as structured content with `finish_reason` and token counts. |
-| `synthesize_speech` | `text` (required), `voice` (default `alloy`) | A `text` item and an `audio` item (base64 WAV). Needs a loaded speech model. |
-| `generate_image` | `prompt` (required), `width`, `height` (default 512), `num_inference_steps` (default 4), `seed` | An `image` item (base64 PNG) and a `text` item. Needs a loaded image model. |
-
-All three are annotated as read-only, not destructive and closed-world: they make new content and change nothing. A failure while a tool runs is a result with `isError: true`. Text over 1 MB is truncated; an image or sound over 32 MiB is refused. `generate` has no tool calling, token streaming or output schema of your own; use [Chat Completions](/docs/api/chat-completions) for those.
-
-### Examples
+The endpoint is `POST /v1/mcp`. It takes one JSON-RPC 2.0 message per request.
 
 <Tabs items={["curl", "Python"]}>
 <Tab value="curl">
 
 ```bash
-curl http://localhost:8000/v1/mcp \
-  -H "Content-Type: application/json" \
+curl -s http://127.0.0.1:8000/v1/mcp \
+  -H 'Content-Type: application/json' \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
        "params": {"name": "generate",
                   "arguments": {"max_tokens": 64,
@@ -91,125 +47,158 @@ curl http://localhost:8000/v1/mcp \
 ```python
 import httpx
 
-def rpc(method, params=None, id=1):
+def rpc(method, params=None):
     r = httpx.post(
-        "http://localhost:8000/v1/mcp",
-        headers={"Authorization": "Bearer sk-local"},
-        json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}},
+        "http://127.0.0.1:8000/v1/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
         timeout=120,
     )
     return r.json()
 
 print([t["name"] for t in rpc("tools/list")["result"]["tools"]])
-out = rpc("tools/call", {"name": "generate", "arguments": {"messages": [{"role": "user", "content": "Hi"}]}})
-print(out["result"]["content"][0]["text"])
 ```
 
 </Tab>
 </Tabs>
 
-Response to `tools/call`:
+The answer to the `tools/call` request above, shortened:
 
 ```json
-{ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": "Hello!" }],
-  "structuredContent": { "text": "Hello!", "finish_reason": "stop", "prompt_tokens": 12, "completion_tokens": 3 },
-  "isError": false } }
+{"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "Hello!"}],
+  "structuredContent": {"text": "Hello!", "finish_reason": "stop", "prompt_tokens": 12, "completion_tokens": 3},
+  "isError": false}}
 ```
 
-### REST discovery
+### Connect an MCP client
 
-`GET /v1/mcp/tools` returns the tool list without the JSON-RPC envelope: `{"tools": [...]}`.
-
-### Connecting a client
-
-Point the client at `http://localhost:8000/v1/mcp`. The header is needed only when authentication is on. Claude Code, Codex, and opencode (`opencode.json`):
+Point the client at `http://127.0.0.1:8000/v1/mcp`. The examples are for Claude Code, Codex and opencode (`opencode.json`).
 
 ```bash
-claude mcp add --transport http yunshu http://localhost:8000/v1/mcp \
-  --header "Authorization: Bearer $YUNSHU_API_KEY"
+claude mcp add --transport http yunshu http://127.0.0.1:8000/v1/mcp
 ```
 
 ```toml
 # Codex: ~/.codex/config.toml
 [mcp_servers.yunshu]
-url = "http://localhost:8000/v1/mcp"
+url = "http://127.0.0.1:8000/v1/mcp"
 bearer_token_env_var = "YUNSHU_API_KEY"
 ```
 
 ```json
-{ "mcp": { "yunshu": { "type": "remote", "url": "http://localhost:8000/v1/mcp",
-  "headers": { "Authorization": "Bearer {env:YUNSHU_API_KEY}" } } } }
+{"mcp": {"yunshu": {"type": "remote", "url": "http://127.0.0.1:8000/v1/mcp",
+  "headers": {"Authorization": "Bearer {env:YUNSHU_API_KEY}"}}}}
 ```
 
-There is no OAuth sign-in on this server; use a key. Coding agents that use Yunshu as their model (see [Agents](/docs/guides/agents)) do not need this server: they connect to their own MCP servers themselves.
+When the server has a token or API keys, send one as `Authorization: Bearer <key>` or `x-api-key`. For Claude Code add `--header "Authorization: Bearer $YUNSHU_API_KEY"`. This server has no OAuth sign-in. An agent that uses Yunshu as its model does not need this server.
 
-## The MCP client pool
+### The tools
 
-At startup Yunshu can connect to MCP tool servers, from a file (`YUNSHU_MCP_CONFIG`) or from a JSON array in `YUNSHU_MCP_SERVERS`. The file holds either `{"mcpServers": {"<id>": {...}}}` or `{"servers": [...]}`. Each entry:
+| Tool | Arguments | Result |
+|---|---|---|
+| `generate` | `messages` (required), `model`, `max_tokens` (512, at most 8192), `temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `enable_thinking`, `seed`, `stop` | Text and token counts |
+| `synthesize_speech` | `text` (required), `voice` (`alloy`) | WAV audio |
+| `generate_image` | `prompt` (required), `width` and `height` (512), `model`, `num_inference_steps`, `seed` | PNG picture |
+| `edit_image` | `image` and `prompt` (required), `mask`, `width` and `height` (1024, 64 to 2048), `model` | PNG picture |
+| `transcribe_audio` | `audio` (required), `format` (`wav`), `language`, `model` | Text |
+| `read_image_text` | `image` (required), `model` | Text found in the picture |
 
-| Key | Description |
-| --- | --- |
-| `id` / `name` | Server id (the key, when `mcpServers` is an object). |
-| `transport` | `stdio`, `sse` or `streamable_http`. Without it: `streamable_http` for an entry with a `url`, else `stdio`. `type`, as other programs write it, is read too. |
-| `command`, `args`, `env` | The process to start for `stdio`, and variables added to its environment. |
-| `url`, `headers` | The endpoint and headers for `sse` and `streamable_http`. |
-| `enabled` | `true` by default. |
-| `allowed_tools` | The only tools of this server that may be listed and run for a request. Default: all. |
-| `timeout` | Seconds one call may take. Default: `YUNSHU_MCP_CONNECTOR_TIMEOUT`. |
-| `auto_approve` | Tools the operator permits without approval; default none. |
-| `min_interval_s` | Minimum repeat interval in seconds by tool name. |
-| `max_concurrent_calls` | Shared calls in flight per server; default 4. |
-| `max_result_chars` | Characters per result entering model context; default 16000. |
+Files go in and out as base64. A missing `model` picks the default for text, or an installed model of the right kind for the other tools. Text over 1 MB is cut off. Pictures and sound over 32 MiB are refused. A tool that fails returns a result with `isError: true`.
 
-Servers connect in the background, side by side, so the engine does not wait for them. One that cannot be reached is tried again after 2 seconds, then at growing intervals up to 5 minutes, and at once when a request needs it. A mistake in one entry makes only that server unusable. The running engine notices file edits within about two seconds, including a file first created after startup. Yunshu speaks MCP versions `2024-11-05` to `2025-11-25` and `2026-07-28`, and asks for a changed tool list again.
+`generate` has no tool calling and no token streaming. Use [Chat Completions](/docs/api/chat-completions) for those. `GET /v1/mcp/tools` returns the tool list as plain JSON.
 
-### Configured servers in a conversation
+### Protocol details
 
-Select a configured server by name, without sending its URL or credentials:
+| Version | How a client starts |
+|---|---|
+| `2026-07-28` | No handshake. Every request carries its version and capabilities in `params._meta`, and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers. `server/discover` lists the abilities. |
+| `2025-03-26`, `2025-06-18`, `2025-11-25` | `initialize` first. The reply sets `Mcp-Session-Id`. `DELETE /v1/mcp` ends the session. |
+| `2024-11-05` | `initialize` without a session. The older HTTP+SSE form starts with `GET /v1/mcp/sse`. |
+
+- `initialize` with an unknown version is answered with `2025-11-25`.
+- A session belongs to the key that opened it. An unknown session gets `404`, also after a server restart, and the client initializes again.
+- Methods: `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`. Handshake versions also have `initialize` and `ping`.
+- Resources are one entry per registered model, `yunshu://models/<id>`. A server started with a single model has none.
+- Prompts are `summarize`, `translate`, `code_review` and `explain`.
+- A `tools/call` that takes longer than half a second is answered as an event stream if the client accepts `text/event-stream`. Progress notifications follow when the request has a `progressToken`.
+- To cancel, close the response or send `notifications/cancelled`.
+- A browser page whose `Origin` is neither local, the server's own nor in `YUNSHU_CORS_ORIGINS` gets `403`.
+- Batches, requests from server to client, subscriptions and stream resumption are not supported.
+
+### Errors
+
+| Case | Result |
+|---|---|
+| Invalid JSON | `-32700` |
+| Not an object, or a wrong envelope | `-32600` |
+| Unknown method | `-32601` |
+| Unknown tool, bad or missing arguments, unknown model | `-32602` |
+| Missing headers or `_meta`, unsupported version (`2026-07-28`) | HTTP 400 with `-32602`, `-32020` or `-32022` |
+| Missing or wrong key | HTTP 401 or 403 with `-32600` |
+| Unexpected failure | `-32603` |
+
+Older versions answer protocol errors with HTTP 200. Version `2026-07-28` also sets the HTTP status.
+
+## Let Yunshu use other MCP servers
+
+Yunshu reads the servers from `~/.yunshu/mcp.json`. `YUNSHU_MCP_CONFIG` or `yunshu serve --mcp-config` names another file, and `YUNSHU_MCP_SERVERS` can hold a JSON array instead. `yunshu mcp add` writes remote servers for you.
 
 ```json
-{"mcp_servers":["design"]}
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"]
+    },
+    "design": {
+      "url": "https://mcp.example.com/mcp",
+      "allowed_tools": ["search", "read"],
+      "auto_approve": ["search"]
+    }
+  }
+}
 ```
 
-That is the Chat Completions extension. Responses uses `"tools":[{"type":"mcp","server_label":"design","require_approval":"never"}]`; Messages uses `"mcp_servers":[{"type":"url","name":"design"}]`. Streaming and non-streaming use the existing loops, together with web search and client function tools. Only an admin key or the local operator can borrow configured servers, and the outward/LAN tools gate still applies.
+The file can also be `{"servers": [{"id": ...}]}`. Changes to the file apply to the running server within seconds. Servers connect in the background and are retried when unreachable. A mistake in one entry only disables that server.
 
-Set `allowed_tools` to limit discovery and execution. `auto_approve` is the operator's ceiling (default: none); a request cannot widen it. Responses asks with `mcp_approval_request`. Messages and Chat withhold tools that need approval and explain that in the answer. Plain client functions remain client-side.
+### Server entry
 
-`max_concurrent_calls` defaults to 4 and is shared across requests using a configured server. `max_result_chars` defaults to 16000 characters of each result in model context; an omission notice gives the count and points to the full original or a narrower tool query. URL servers use 16000 characters too (previously 100000) and 4 simultaneous calls per server per request. Clients receive full original content and the complete `result` payload in `mcp_call` / `mcp_tool_result`; Chat carries the MCP items under `x_yunshu.mcp`, including result chunks while streaming. The HTTP transport's separate default reply limit is 8 MiB.
+| Key | Meaning | Default |
+|---|---|---|
+| `transport` | `stdio`, `sse` or `streamable_http` (`type` works too) | `streamable_http` with a `url`, else `stdio` |
+| `command`, `args` | The program to start, for `stdio` | none |
+| `env` | Variables added for that program | none |
+| `env_vars` | Names of Yunshu's own variables to pass on | none |
+| `url`, `headers` | Address and headers of a remote server | none |
+| `enabled` | `false` switches the server off (`"disabled": true` too) | `true` |
+| `auth` | `{"type": "oauth"}` with `scopes`, `client_id`, `client_secret`, `redirect_port`, `issuer` | what the server asks for |
+| `allowed_tools` | The only tools the model may see | all |
+| `auto_approve` | Tools that run without asking | none |
+| `timeout` | Seconds for one call | `YUNSHU_MCP_CONNECTOR_TIMEOUT` (30) |
+| `max_concurrent_calls` | Calls in flight per server | 4 |
+| `max_result_chars` | Characters of each result the model reads | 16000 |
+| `min_interval_s` | Seconds between identical calls, by tool name | none |
 
-Work that takes minutes is usually started by one tool and asked about with another. When the model asks a read-only tool the same question again and the last answer said that the work is still running, Yunshu does the waiting: it asks again every 5 to 15 seconds and answers the model when the state changes, or after four minutes at most. `min_interval_s`, such as `{"poll":15}`, sets a longer interval. An unknown result says the action “may have been carried out and charged” and the loop does not resend it. A server's `isError` text, including missing permissions or rate limits in HTTP 200 replies, reaches the client unchanged. Streams keep sending events while tools run, about every 10 seconds.
+A program started for `stdio` gets only basic variables such as `PATH` and `HOME`, plus what `env` and `env_vars` name. A `client_id` needs the matching `issuer`. An `Authorization` header is used instead of a sign-in.
 
-Ollama and Gemini use a single-round pipeline that does not enter this loop. Realtime session tools only emit client function calls; they do not execute MCP tools.
+### Select a server in a request
 
-### Servers that need a sign-in
+| API | Field |
+|---|---|
+| Chat Completions | `"mcp_servers": ["design"]` |
+| Messages | `"mcp_servers": [{"type": "url", "name": "design"}]` |
+| Responses | `"tools": [{"type": "mcp", "server_label": "design", "require_approval": "never"}]` |
 
-A remote server that answers 401 and follows the MCP authorization specification (OAuth 2.1) needs no key in the file. `yunshu mcp add design https://mcp.example.com/mcp` writes it to `~/.yunshu/mcp.json`, and `yunshu mcp login design` opens the browser. Yunshu keeps the token in a private file and renews it; the running server connects within seconds. `yunshu mcp status` shows what every server answers, `yunshu mcp logout design` signs out. The link also works on another device: over SSH the command only shows it. The browser then ends on a `127.0.0.1` page that does not load; copy its address and paste it into the waiting command. `--link` and `--finish` do the same in two commands, for a coding agent.
+This needs an admin key once the server has a token or keys. Without any, only this Mac may do it. With a URL in the request instead of a configured name, see [Server tools](/docs/api/server-tools). The Ollama and Gemini APIs do not run MCP tools.
 
-A pre-registered `client_id` requires the matching `auth.issuer`; Yunshu refuses to send that client to another issuer. `yunshu mcp add --client-id ID --issuer ISSUER` sets both. `auth` in an entry is otherwise needed only for `scopes` (a list; default: what the server asks for), `client_id`, `client_secret`, `redirect_port` and `issuer`. An `Authorization` header in `headers` is used instead of a sign-in. What a model sends to a remote server leaves this Mac, and may use credits of that account.
+On Responses, `auto_approve` tools run only when `require_approval` is `"never"` or names them. The other tools return an `mcp_approval_request`. Answer with an `mcp_approval_response` item. Chat Completions and Messages offer only `auto_approve` tools and say in the answer that the others were left out.
 
-### Console management over HTTP
+### Calls, waiting and results
 
-These routes need `is_admin`: an admin key or the local operator when authentication is not configured. Writes from another browser origin are refused even with an admin key. Through HTTP, adding, changing, removing or reconnecting a stdio server requires `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true` on the host. Remote servers use the same configuration editor and sign-in implementation as `yunshu mcp`.
+- The model gets at most `max_result_chars` of a result. The client gets the full result in `mcp_call`, `mcp_tool_result` or `x_yunshu.mcp`.
+- A read-only tool asked again while its last answer says the work is still running makes Yunshu wait. It asks again every 5 to 15 seconds, for up to four minutes, before answering the model. `min_interval_s` does the same for any tool.
+- When a call may have been carried out but no answer came back, it is not sent again. The model is told the result is unknown.
 
-| Method | Route | Body / result |
-| --- | --- | --- |
-| GET | `/v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, connection state, tool count and sign-in state. |
-| POST | `/v1/yunshu/mcp/servers` | `{"name":"design","config":{"url":"https://mcp.example.com/mcp"}}`; adds a server. |
-| PUT | `/v1/yunshu/mcp/servers/{name}` | A complete replacement config object, such as `{"url":"https://mcp.example.com/mcp","enabled":false}`. |
-| PATCH | `/v1/yunshu/mcp/servers/{name}` | Any of `url`, `enabled`, `allowed_tools` (`null` offers every tool) and `auto_approve`; every other field is kept, headers and auth settings included. A `url` at another origin is refused with 409 while the entry holds headers or a client secret. |
-| DELETE | `/v1/yunshu/mcp/servers/{name}` | Removes the entry and its saved sign-in; revocation is attempted. |
-| POST | `/v1/yunshu/mcp/servers/{name}/reconnect` | Tries connecting again now; returns the server's current state. |
-| POST | `/v1/yunshu/mcp/servers/{name}/login` | `{}` or `{"scopes":["files:read"]}`; returns `url`, `id`, `state: "waiting"` and `expires_in: 600`. |
-| GET | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | `state`: `waiting`, `completed`, `expired` or `not_waiting`. |
-| POST | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}/finish` | `{"callback_url":"<the browser's final address>"}`; returns `completed` and the connection state. |
-| DELETE | `/v1/yunshu/mcp/servers/{name}/login/{attempt_id}` | Cancels that attempt; returns `cancelled`. |
-| POST | `/v1/yunshu/mcp/servers/{name}/logout` | Forgets credentials and pending sign-in; `revoked` says whether the remote server confirmed revocation. |
-
-Open the returned `url` on any device, then paste the browser's final callback address into the finish request body. A browser on another machine cannot reach this Mac's `127.0.0.1`; an HTTP-started sign-in always uses paste completion. Its private waiting file survives an engine restart for up to ten minutes. A new attempt supersedes the old one. A wrong callback or id does not consume the current attempt; a finished, cancelled or expired attempt cannot be replayed (`409` when finishing). After cancel or sign-out, polling returns `not_waiting`.
-
-Responses contain no header values, tokens or client secrets. The start response's browser link is the only authorization address returned. Keep the pasted callback out of URLs, logs and command history. File edits take effect immediately through HTTP and within about two seconds through the CLI. A malformed edited file keeps the last valid connections; the management API asks you to repair it. `PUT` replaces the entire entry, including optional headers and auth settings, so send all fields you want to retain. Files and backups are private; changes to an endpoint or auth settings forget the previous sign-in.
-
-### Status and tools
+### Status and tool list
 
 `GET /v1/mcp/client/status`:
 
@@ -219,47 +208,37 @@ Responses contain no header values, tokens or client secrets. The start response
   "connected_servers": 1,
   "total_tools": 3,
   "servers": {
-    "files": { "connected": true, "state": "connected", "transport": "stdio", "tools": 3 }
+    "files": {"connected": true, "state": "connected", "transport": "stdio", "tools": 3}
   }
 }
 ```
 
-`state` is `connecting`, `connected`, `auth_required` (the server wants a sign-in), `failed`, `invalid` (a mistake in the entry) or `disabled`; `reason` says why. Only an admin key sees `servers`.
+`state` is `connecting`, `connected`, `auth_required`, `failed`, `invalid` or `disabled`, and `reason` says why. Only an admin key sees `servers`. Others get the counts.
 
-An empty running pool reports zero connected servers and tools. An embedded app without a manager reports `enabled: false`.
+`GET /v1/mcp/client/tools` needs an admin key. It returns `tools` (name, description, server and input schema) and `openai_format`, which you can send as `tools` to Chat Completions.
 
-`GET /v1/mcp/client/tools` returns `{"tools": [{name, description, server_id, input_schema}], "openai_format": [{type: "function", function: {name, description, parameters}}]}`; with no pool both lists are empty. The `openai_format` list can be passed directly as `tools` in a Chat Completions request.
+## Manage servers over HTTP
 
-## Errors
+These routes do what the console and `yunshu mcp` do. They need an admin key, or a request from this Mac when no key exists. Writes from another browser origin are refused.
 
-| Case | Result |
-| --- | --- |
-| Invalid JSON | HTTP 200, JSON-RPC error `-32700`. |
-| Not a JSON object, bad envelope, wrong `jsonrpc` | JSON-RPC error `-32600`. |
-| Unknown method | JSON-RPC error `-32601` (HTTP `404` in `2026-07-28`). |
-| Unknown tool | JSON-RPC error `-32602`. |
-| Missing headers or `_meta`, unsupported version (`2026-07-28`) | HTTP `400` with `-32602`, `-32020` or `-32022`. |
-| Missing or invalid parameters | JSON-RPC error `-32602`. |
-| Unexpected failure | JSON-RPC error `-32603`, message `Internal error`. |
-| Authentication or permission failure | JSON-RPC error `-32600` with HTTP `401` or `403`. |
-| Tool runs but fails | A result with `isError: true`. |
+| Method and route | Body and result |
+|---|---|
+| `GET /v1/yunshu/mcp/servers` | `servers`: name, transport, enabled, state, tool count, sign-in, address, `allowed_tools`, `auto_approve`, tool names, `editable` |
+| `POST /v1/yunshu/mcp/servers` | `{"name": "design", "config": {"url": "https://mcp.example.com/mcp"}}` |
+| `PUT .../{name}` | A complete entry that replaces the old one |
+| `PATCH .../{name}` | Any of `url`, `enabled`, `allowed_tools` (`null` means all), `auto_approve` |
+| `DELETE .../{name}` | Removes the server and its sign-in |
+| `POST .../{name}/reconnect` | Connects again now |
+| `POST .../{name}/login` | `{}` or `{"scopes": [...]}`. Returns `id`, `url`, `state`, `expires_in` |
+| `GET .../{name}/login/{attempt_id}` | `state`: `waiting`, `completed`, `expired` or `not_waiting` |
+| `POST .../{name}/login/{attempt_id}/finish` | `{"callback_url": "..."}`, the address the browser ended on |
+| `DELETE .../{name}/login/{attempt_id}` | Cancels the sign-in |
+| `POST .../{name}/logout` | Returns `signed_out` and `revoked` |
 
-## Support
+No answer ever contains header values, tokens or client secrets. `PATCH` refuses (409) to move a server with saved headers or a client secret to another site. Adding or changing a `stdio` program over HTTP needs `YUNSHU_ADMIN_WRITE_EXEC_SETTINGS=true` on the host.
 
-| Feature | Status |
-| --- | --- |
-| `POST /v1/mcp` with `initialize`, tools, resources, prompts, `ping` | <Support status="supported">supported</Support> |
-| `generate`, `synthesize_speech`, `generate_image` tools | <Support status="supported">supported (the last two need a loaded TTS or image model)</Support> |
-| Version negotiation, sessions, SSE answers, progress, cancellation, structured results, tool annotations | <Support status="supported">supported</Support> |
-| Batches, server-to-client requests, subscriptions, stream resumption, OAuth on this server | <Support status="unsupported">not supported</Support> |
-| Replies on the legacy HTTP+SSE stream | <Support status="supported">supported</Support> |
-| MCP client pool (stdio, SSE, streamable HTTP), status routes | <Support status="partial">live configuration and OAuth; tool execution inside a model loop is described in Server tools</Support> |
+## Next
 
-Detailed earlier measurements and implementation notes are retained in the [reference snapshot](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/archive/reference/MCP_2026-12-31.md). Use the settings and commands on this page for current behavior.
-
-## Related
-
+- [Remote MCP servers](/docs/guides/remote-mcp)
 - [Server tools](/docs/api/server-tools)
-- [Agents](/docs/guides/agents)
-- [Chat Completions](/docs/api/chat-completions)
-- [Configuration](/docs/guides/configuration)
+- [Coding agents](/docs/guides/agents)

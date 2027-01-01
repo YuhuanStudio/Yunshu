@@ -1,34 +1,6 @@
 # Cross-engine gap table
 
-Use `scripts/research/gaptable.py` with an installation manifest containing exact release
-versions, commit IDs, artifact SHA256 hashes, binary paths and extra-engine launch recipes.
-Keep the old installations. Every server runs inside gpuq, on ports 18990–18996, with its
-own disposable home. The driver removes homes, caches and logs after each cell; failure
-records retain a log tail in the result JSONL.
-
-Extra recipes may require a `startup_ready_regex`: Kapitsa must finish its background
-ANE program compilation before measured requests, even though HTTP already responds.
-
-A public comparison needs current main, latest competitor releases, at least three
-interleaved repetitions, and the checkpoint/quantization attached to every row. Different
-quantizations are different product samples. Single-repetition smoke results prove only
-that the engine and parser run; they do not decide performance priorities.
-
-The full plan includes code and prose at 1K, 32K and 128K, cold decode/TTFT, 32K warm and
-follow-up TTFT, eight concurrent independent 1K prompts (aggregate end-to-end tokens/s,
-per-request decode tokens/s and TTFT), and a separate Splash `--disable-ane` arm.
-Repetition order rotates between engines. Decode uses 512 output tokens; concurrency
-uses 256 per request. Idle-memory sampling has zero settle delay; this table does not
-measure memory after an idle interval. Early stop remains an error. Aggregate throughput includes prefill
-and queueing; per-request decode throughput starts at its own first token.
-
-TensorFold must receive `--parallel 1` for single-request cells. Its automatic eight
-streams at a large context can reserve all prefix-cache memory and produce genuine
-`cached_tokens=0`; this is not a missing session identifier. Each cell sizes its context
-window to prompt length plus 4096, and llama.cpp reserves that amount **per slot**.
-Cache counts come from `usage.prompt_tokens_details.cached_tokens`. Missing counts stay
-unknown, and invalid values fail. The table driver rejects warm/follow-up 32K cache
-misses and incomplete cells, rather than presenting cold prefill as warm TTFT.
+`scripts/research/gaptable.py` measures Yunshu against other engines, to find where it is behind. It needs an installation manifest that gives, for each engine, the exact release version, commit id, artifact SHA256, binary path and launch recipe.
 
 Prepare and inspect a plan without starting a server:
 
@@ -44,6 +16,23 @@ ROOT=/path/to/final-main OUT=/path/to/results/final \
   MANIFEST=/path/manifest.json scripts/research/gaptable_full.sh
 ```
 
-The shell driver submits one timing cell at a time (`--quiet`, priority 1), polls its rc
-at 60-second intervals, and stops on failure. The plan records the main SHA; the runner
-refuses a changed HEAD during the run. Do not edit the source tree during measurement.
+The shell driver submits one timing job per cell (`--quiet`, priority 1), checks it every 60 seconds and stops on a failure. The plan records the main commit, and the run refuses a changed HEAD. Do not edit the source tree while it measures.
+
+## What it measures
+
+- Code and prose at 1K, 32K and 128K: cold decode and TTFT.
+- At 32K: warm and follow-up TTFT.
+- Eight concurrent independent 1K prompts: aggregate tokens per second, per-request decode speed and TTFT.
+- A separate Splash `--disable-ane` arm.
+
+Repetition order rotates between engines. Decode asks for 512 output tokens and concurrency for 256 per request. Idle memory is sampled without waiting, so the table says nothing about memory after an idle interval. An early stop is an error. Aggregate throughput includes prefill and queueing; per-request decode speed starts at the request's own first token.
+
+## Rules for a fair table
+
+- Every server runs inside `gpuq`, on ports 18990 to 18996, with its own throwaway home. The driver removes homes, caches and logs after each cell and keeps a log tail for a failure.
+- Keep the old installations.
+- A public comparison uses current main, the latest competitor releases, at least three interleaved repetitions, and shows checkpoint and quantization on every row. A different quantization is a different sample. One repetition proves only that the engine and parser run.
+- A recipe may need a `startup_ready_regex`: Kapitsa must finish compiling its Neural Engine programs before measured requests, even though HTTP answers earlier.
+- TensorFold needs `--parallel 1` for single-request cells. Its automatic eight streams at a large context can reserve all prefix-cache memory and produce `cached_tokens=0`.
+- Each cell's context window is the prompt length plus 4096, which llama.cpp reserves per slot.
+- Cache counts come from `usage.prompt_tokens_details.cached_tokens`. A missing count stays unknown and an invalid one fails. Warm or follow-up cells at 32K that miss the cache are rejected, not reported as warm.

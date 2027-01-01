@@ -218,9 +218,7 @@ def test_vlm():
     async def _test():
         t0 = time.time()
         await engine.start()
-        print(
-            f"Engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})"
-        )
+        print(f"Engine loaded in {time.time() - t0:.1f}s (vision={engine.has_vision})")
 
         # Text-only generation
         t0 = time.time()
@@ -365,9 +363,9 @@ def test_llm_engine():
         )
         elapsed = time.time() - t0
         print(f"Generate: {elapsed:.2f}s")
-        print(f"Text: {repr(out["text"][:200])}")
+        print(f"Text: {repr(out['text'][:200])}")
         print(
-            f"Finish: {out["finish_reason"]}, Prompt: {out["prompt_tokens"]}, Output: {out["completion_tokens"]}"
+            f"Finish: {out['finish_reason']}, Prompt: {out['prompt_tokens']}, Output: {out['completion_tokens']}"
         )
         assert out["text"].strip(), "empty completion"
 

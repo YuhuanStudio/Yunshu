@@ -1,100 +1,92 @@
 ---
-title: 功能索引
-description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋該功能的文件頁面。
+title: Yunshu 能做什麼
+description: 用白話列出每一項功能，並附上說明頁的連結。
 ---
 
-本索引依領域列出所有已提供的功能。每一列標示功能名稱、用途、狀態，以及文件中涵蓋它的頁面。清單由儲存庫的功能索引（`docs/feature_index.json`）產生，並由測試確保與文件保持一致。
+這一頁按你想做的事列出 Yunshu 的功能。細節點連結看。標「實驗性」的功能之後可能改變。
 
-| 狀態 | 意義 |
-|---|---|
-| 穩定 | 如描述運作，且有測試或關卡涵蓋 |
-| 部分支援 | 在摘要所述範圍內可用；其餘尚未實作或尚未驗證 |
-| 實驗性 | 受實驗性設定控制；可能變更或移除 |
+## 在瀏覽器裡使用
 
-## 推論
+打開[主控台](/docs/getting-started/console)，也就是 Yunshu 附的網頁。
 
-| 功能 | 說明 | 狀態 | 文件 |
-|---|---|---|---|
-| 推測解碼 | DFlash2、MTP 與 prompt 複製式草稿；由目標模型驗證每個 token，在發行驗證項目上貪婪輸出與關閉推測時相同 | 穩定 | [推測解碼](/docs/internals/speculative-decoding) |
-| 文字模型推測 | 針對 mlx-lm 模型的 n-gram / suffix 與 Gemma 4 assistant 草稿（外部 draft 模型是另一個輸出不相同的選項） | 穩定 | [推測解碼](/docs/internals/speculative-decoding), [選項](/docs/guides/options) |
-| 前綴快取（APC） | 位於 RAM、SSD 與選用儲存層的精確混合 checkpoint；含圖片與音訊的快取鍵 | 穩定 | [前綴快取](/docs/internals/prefix-cache), [提示詞快取](/docs/guides/prompt-caching) |
-| 結構化輸出 | 在解碼期間強制 JSON schema、regex、選項與 grammar，包含工具參數；工具與 schema 可在同一個請求中使用 | 穩定 | [結構化輸出](/docs/guides/structured-output), [約束解碼](/docs/internals/constrained-decoding) |
-| 有損記憶體選項 | int8 KV、壓縮的 WARM 層與載入時量化；預設關閉 | 穩定 | [選項](/docs/guides/options), [記憶體管理](/docs/internals/memory), [設定](/docs/guides/configuration) |
-| 大型 MoE 載入（部分支援） | 從張量形狀推導社群版 DeepSeek-V4-Flash 的位元數與 group size；載入前先做容量檢查 | 部分支援 | [模型支援](/docs/guides/model-support) |
-| 模型支援 | 依系列說明哪些已調校、哪些走通用路徑、哪些已驗證 | 穩定 | [模型支援](/docs/guides/model-support) |
-| 下一回合預演 | 符合條件的文字回覆之後，以標準 stride 做 APC 預演；boundary/exact 是會改變數值、須明確啟用的選項 | 穩定 | [預填與預演](/docs/internals/prefill-and-rehearsal) |
-| 通用層推測 | 針對 Qwen 系列以外的模型，提供 n-gram、草稿模型與檢查點內建 head 的起草；GLM-5.3 與 DeepSeek-V4 的內建 head 須明確啟用 | 部分支援 | [Round driver](/docs/developers/round-driver) |
-| MoE 專家串流 | 只把每個 MoE 層的一部分專家留在記憶體，其餘在需要時才從檢查點讀取；用速度換記憶體 | 實驗性 | [模型支援](/docs/guides/model-support) |
-| 以 YaRN 延長上下文 | `YUNSHU_YARN_FACTOR` 會在載入時延長 Qwen3.5 系列檢查點的上下文視窗；屬於品質選項，預設關閉 | 穩定 | [選項](/docs/guides/options) |
-| 記憶體准入 | Mac 沒有足夠餘裕放快取與預填時，請求會等待；放不下的請求會附上原因直接拒絕，而不是使用 swap | 穩定 | [記憶體管理](/docs/internals/memory) |
-| Round driver | 唯一的服務路徑：每個請求都是共用解碼批次中的一個 row；Qwen3.5 系列與 Flash-Next 模型支援多 row 推測解碼 | 穩定 | [Round driver](/docs/developers/round-driver) |
-| 孤兒請求接手 | 用戶端逾時的生成會保留 120 秒；內容相同的重試會直接接上，不必重算 | 穩定 | [請求生命週期](/docs/internals/request-lifecycle) |
-| Neural Engine FFN 拆分 | 選用功能：在 27B 預填時，把每個 dense FFN 層的一部分以 W8A8 交給 Apple Neural Engine；有損 | 實驗性 | [模型支援](/docs/guides/model-support) |
+- 和模型[對話](/docs/guides/chat)：檔案、圖片、工具、朗讀回覆。
+- [開口講話](/docs/guides/live-talk)，可以帶攝影機或螢幕畫面。
+- [生成圖片](/docs/guides/pictures)，編輯和放大。
+- [製作影片和語音](/docs/guides/studio)、把錄音寫成文字、辨識圖中文字，並保留作品。
+- 用一段錄音[複製聲音](/docs/guides/studio)。
+- [讓代理處理一個資料夾](/docs/guides/console-agent)，每個改動都先問你。
+- [專案、群組和筆記](/docs/guides/workspace)。群組讓幾個模型一起回答。
+- 在「文件」裡按「AI 問答」，用你自己的模型回答文件問題。
 
-## API
+## 讓模型能做更多
 
-| 功能 | 說明 | 狀態 | 文件 |
-|---|---|---|---|
-| OpenAI API | Chat、Completions、Responses（HTTP 與 WebSocket）、Embeddings、Models、Files、Batches、Conversations | 穩定 | [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses), [Embeddings](/docs/api/embeddings), [Models](/docs/api/models), [Files](/docs/api/files), [Batches](/docs/api/batches) |
-| Fill-in-the-middle | `/v1/completions` 的 `suffix`，限 tokenizer 宣告 FIM token 的模型 | 穩定 | [Chat Completions](/docs/api/chat-completions) |
-| Anthropic API | Messages、count_tokens、batches、thinking、tools、cache_control、文件與引用 | 穩定 | [Messages](/docs/api/messages), [Batches](/docs/api/batches) |
-| Ollama API | /api/chat、/api/generate 與原生模型管理（pull、copy、delete、show） | 穩定 | [Ollama](/docs/api/ollama) |
-| Responses 延伸功能 | 由用戶端執行的 computer 工具、conversations、compaction、previous_response_id | 穩定 | [Responses](/docs/api/responses) |
-| 已儲存的 chat completions | store: true，之後可列出、取得、更新、刪除並列出訊息 | 穩定 | [儲存的 completions](/docs/api/stored-completions) |
-| Evals | OpenAI Evals API，支援 string-check、相似度與本機模型 grader | 穩定 | [Evals](/docs/api/evals) |
-| 型別化決策 | 單次 forward 內回傳 yes/no、選項與分數答案及機率，不產生文字 | 穩定 | [Decisions](/docs/api/decisions) |
-| Batches、Files 與分詞 | OpenAI 與 Anthropic batches、Files API、tokenize / detokenize / apply-template / props | 穩定 | [Batches](/docs/api/batches), [Files](/docs/api/files), [Tokenization](/docs/api/tokenization) |
-| 傳輸方式 | SSE、WebSocket 串流、Unix socket、HTTP/2、選用的 WebRTC | 穩定 | [傳輸方式](/docs/guides/transports) |
-| Yunshu 擴充 | 請求 id、即時階段、prefill 進度、取消、期限、x_yunshu 統計、暖機、記憶體單位 | 穩定 | [擴充](/docs/api/extensions) |
-| Prompt 快取 API | 三種方言中的 cache_control 與快取 token 計量 | 穩定 | [提示詞快取](/docs/guides/prompt-caching) |
-| Gemini API | generateContent、streamGenerateContent、countTokens 與模型清單；可搭配 google-genai SDK | 穩定 | [Gemini API](/docs/api/gemini) |
+- [網路搜尋與抓取網頁](/docs/guides/web-search)，附引用來源。
+- 給用 Tavily 的程式一個[相容的搜尋服務](/docs/guides/tavily)。
+- 在你 Mac 的沙盒裡[執行程式碼](/docs/guides/code-execution)。要自己打開。
+- [遠端工具伺服器](/docs/guides/remote-mcp)（MCP），包括需要登入的。
+- 在回覆裡執行的[伺服器工具](/docs/api/server-tools)。
 
-## Agent 與工具
+## 接上你的程式
 
-| 功能 | 說明 | 狀態 | 文件 |
-|---|---|---|---|
-| 程式碼 Agent | Claude Code、Codex 與 opencode 透過各自的 API 運作；`yunshu launch` | 穩定 | [Agent](/docs/guides/agents), [Agent 相容性](/docs/developers/agent-compat) |
-| 代理頁 | 你自己安裝的程式代理（Claude Code、Codex、opencode、pi、Qwen Code、Gemini CLI）在專案資料夾工作，變更前先詢問 | 穩定 | [主控台裡的代理](/docs/guides/console-agent) |
-| 網路搜尋與擷取 | 伺服器端 web_search / web_fetch 並附引用；DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity | 穩定 | [網路搜尋](/docs/guides/web-search), [伺服器端工具](/docs/api/server-tools) |
-| 程式碼執行 | Anthropic code_execution（bash 加文字編輯器）在 sandbox-runtime 內於本機執行；需手動啟用，預設無網路 | 部分支援 | [程式碼執行](/docs/guides/code-execution), [程式碼執行沙箱](/docs/internals/code-execution-sandbox) |
-| Tavily 相容 API | search、extract、crawl、map、research 與 MCP，含提供者健康度退避 | 穩定 | [Tavily](/docs/guides/tavily) |
-| MCP | 原生 MCP 端點，以及請求中指名的遠端 MCP 伺服器 | 穩定 | [MCP](/docs/api/mcp) |
-| 用戶端設定 | curl、OpenAI 與 Anthropic SDK、Open WebUI | 穩定 | [用戶端](/docs/guides/clients) |
-| 請求等級 | 背景請求（金鑰等級、標頭、批次、評測）只在沒有互動請求時執行，並在需要時讓出記憶體 | 穩定 | [請求等級](/docs/developers/request-classes) |
+Yunshu 支援多家服務的介面，大部分工具只要改網址就能用。
 
-## 多模態
+- [OpenAI 聊天](/docs/api/chat-completions)、[Responses](/docs/api/responses) 和[儲存的對話紀錄](/docs/api/stored-completions)。
+- [Anthropic messages](/docs/api/messages)、[Gemini](/docs/api/gemini)、[Ollama](/docs/api/ollama) 和 LM Studio 路由。
+- SDK、curl、Open WebUI 的[用戶端設定](/docs/guides/clients)。
+- [程式代理](/docs/guides/agents)：`yunshu launch` 用你的伺服器啟動 Claude Code、Codex、opencode 或 Pi。
+- [串流連線](/docs/guides/transports)：WebSocket、Unix socket 和 WebRTC。
+- [即時語音](/docs/api/realtime)。
+- 把 [Yunshu 當工具伺服器](/docs/api/mcp)（MCP）。
+- [額外欄位](/docs/api/extensions)：時間、進度、取消。
 
-| 功能 | 說明 | 狀態 | 文件 |
-|---|---|---|---|
-| 圖片、音訊與影片輸入 | mlx-vlm 模型在 Chat、Responses 與 Messages 中接受媒體；媒體會納入快取鍵 | 穩定 | [多模態](/docs/guides/multimodal) |
-| 語音對語音（部分支援） | Qwen3-Omni 原生語音；重複圖片與音訊 APC 有限定範圍的一致性收據；圖片加音訊的合併重用尚未驗證 | 部分支援 | [多模態](/docs/guides/multimodal), [Realtime](/docs/api/realtime) |
-| Realtime 語音 | WebSocket 與選用的 WebRTC、伺服器端 VAD、打斷、短期 client secret、本機語音 | 穩定 | [Realtime](/docs/api/realtime) |
-| 語音轉文字、文字轉語音 | transcriptions、translations、speech 與 voices | 穩定 | [Audio](/docs/api/audio) |
-| OCR 與圖片生成 | GLM-OCR 文字擷取；圖片 generations、edits 與 variations | 穩定 | [OCR](/docs/api/ocr), [Images](/docs/api/images), [多模態](/docs/guides/multimodal) |
-| Qwen-Image-2.1 | 文生圖、最多 10 張參考圖編輯與透明 PNG（`imagegen` 額外套件；研究授權） | 穩定 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
-| 影片生成 | 以 Videos API 提供 MiniMax-H3 文生影片（含立體聲；授權有地域限制） | 部分 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
-| Embeddings、rerank、score、classify | 文字與多模態 embeddings、cross-encoder rerank、訓練好的分類 head | 穩定 | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
+## 不只聊天
 
-## 維運與主控台
+- [讀圖片、聲音和影片](/docs/guides/multimodal)。
+- [語音轉文字與文字轉語音](/docs/api/audio)。
+- [讀圖中文字](/docs/api/ocr)和[畫圖](/docs/api/images)。
+- [製作影片與用最新的圖片模型](/docs/guides/media-and-agent)。
+- [嵌入](/docs/api/embeddings)、[重排序與分類](/docs/api/rerank)、[型別化決策](/docs/api/decisions)。
+- [分詞與計數](/docs/api/tokenization)。
+- [檔案](/docs/api/files)、[批次](/docs/api/batches)和 [evals](/docs/api/evals)。
+- 照你的規則產生 [JSON、文法和工具呼叫](/docs/guides/structured-output)。
+- 從模型取得的[預設取樣值](/docs/guides/sampling)。
 
-| 功能 | 說明 | 狀態 | 文件 |
-|---|---|---|---|
-| 網頁主控台 | 對話、生成、代理、專案、群組、筆記，以及引擎頁面 | 穩定 | [主控台](/docs/getting-started/console) |
-| 主控台程序與歷史紀錄 | 主控台與引擎分開執行（yunshu console，連接埠 8100，不使用 MLX）：引擎停止時仍可使用，保留 30 天的 1 秒 / 10 秒 / 1 分鐘歷史與僅含中繼資料的請求日誌，中斷期間以空缺呈現 | 穩定 | [主控台程序](/docs/internals/console-process) |
-| 主控台自動跟隨引擎 | yunshu console --engine auto 會探測本機連接埠（GET /health），跟隨最新且存活的 Yunshu 引擎，健康時持續使用，可從狀態島釘選其中一個，並顯示「等待引擎」而非錯誤；歷史會把每次引擎啟動記為獨立的工作階段 | 穩定 | [主控台](/docs/getting-started/console), [主控台程序](/docs/internals/console-process) |
-| API 金鑰與配額 | 多組金鑰，支援範圍、到期、每把金鑰的用量與每日配額 | 穩定 | [驗證、API 金鑰與 CORS](/docs/guides/auth-and-keys) |
-| 設定與 CORS 編輯器 | 從主控台或 API 寫入引擎設定（需重啟的會提示）並編輯 CORS | 穩定 | [驗證、API 金鑰與 CORS](/docs/guides/auth-and-keys), [主控台](/docs/getting-started/console) |
-| 主機遙測 | 功耗、GPU 時脈、溫度、散熱與記憶體壓力、每個請求的能耗估計、Prometheus | 穩定 | [主機遙測與能耗](/docs/guides/telemetry) |
-| 命令列 | setup、doctor、models list/pull/rm/show、top、service、completions 與推論指令 | 穩定 | [CLI 參考](/docs/guides/cli) |
-| 入門模型 | `yunshu model starters` 列出檢查過的模型與是否放得進這台 Mac | 穩定 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
-| 登入服務 | launchd agent、重啟與日誌 | 穩定 | [服務](/docs/getting-started/service) |
-| 設定 | 單一設定註冊表：環境變數、TOML 檔或 `--set` | 穩定 | [設定](/docs/guides/configuration) |
-| 安全性 | 驗證 token、CORS 憑證規則、重新導向時剝除標頭、機密遮蔽、SSRF 防護 | 穩定 | [驗證、API 金鑰與 CORS](/docs/guides/auth-and-keys) |
-| 首次執行與疑難排解 | 安裝、選擇模型、就緒檢查、修復方式 | 穩定 | [安裝](/docs/getting-started/install), [快速開始](/docs/getting-started/quickstart), [疑難排解](/docs/guides/troubleshooting) |
-| 效能基準與精確度 | 每個數字的來源、如何重現，以及精確度關卡 | 穩定 | [效能實測](/docs/guides/benchmarks) |
-| 模型生命週期控制 | 需驗證的載入 / 下載取消、本機與 Hugging Face 快照註冊，以及卸載影響 | 穩定 | [主控台](/docs/getting-started/console) |
-| 加快冷啟動的預先準備 | `yunshu prepare <model>` 會把 Flash-Next 的 n-gram 表重新封裝一次；伺服器之後會自動使用，模型頁面也有對應按鈕 | 穩定 | [CLI](/docs/guides/cli) |
-| 推測模式調校 | `yunshu tune spec <model>` 會比較不推測、MTP 頭與 DFlash2 草稿模型，並可把最快的存成 `YUNSHU_DRAFT` | 穩定 | [CLI](/docs/guides/cli) |
-| 品質關卡 | `yunshu-verify quality` 以 fp32 參考比較每個 token 的 KLD、regret 與 top-1；變更必須通過（PASS）才能發行 | 穩定 | [驗證](/docs/developers/verification) |
-| 主控台驗證頁 | 唯讀檢視驗證執行結果、未通過的項目與涵蓋範圍（`#/qa`） | 穩定 | [主控台](/docs/getting-started/console) |
-| 在本機詢問文件 | 以三種語言搜尋文件，並由你已載入的模型串流回答，附上來源連結；不使用雲端模型 | 穩定 | [主控台](/docs/getting-started/console) |
+## 把模型跑好
+
+- [支援的模型](/docs/guides/model-support)和[下載方式](/docs/getting-started/models)。
+- 適合你 Mac 的入門模型清單：`yunshu model starters`。
+- 一台伺服器服務多個模型，被指名時載入、閒置時卸載。
+- [重用讀過的文字](/docs/guides/prompt-caching)，也能存到磁碟。
+- 用猜字再檢查的方式[讓回覆更快](/docs/internals/speculative-decoding)。
+- `yunshu tune spec` 幫你的模型挑最快的方式。
+- `yunshu prepare` 加快 Qwen3.8-Flash-Next 的首次啟動。
+- 同時處理多個請求，[背景工作](/docs/developers/request-classes)會讓位給互動使用。
+- 記憶體不夠時[排隊等待](/docs/internals/memory)，不讓系統用交換空間。
+- 連線中斷時回覆會保留一段時間，送出同樣的請求就能接上。
+- 大型混合專家模型部分留在 SSD。實驗性。
+- Qwen3.5 系列可拉長上下文，以及其他[會改變回答的選項](/docs/guides/options)。
+- 純文字模型可逐請求套用 LoRA。
+
+## 讓它一直運作
+
+- [安裝](/docs/getting-started/install)與[升級](/docs/getting-started/upgrade)。
+- [登入時啟動](/docs/getting-started/service)。
+- [API 金鑰、配額和網頁存取規則](/docs/guides/auth-and-keys)。
+- [家用網路的 HTTPS](/docs/guides/https)。
+- 從命令列或主控台改[設定](/docs/guides/configuration)。
+- [看伺服器狀態](/docs/guides/telemetry)、功耗讀數和 Prometheus。
+- [除錯](/docs/guides/debugging)和[疑難排解](/docs/guides/troubleshooting)。
+- 引擎停掉時主控台還在，並保留歷史。
+- 主控台的品質驗證頁，顯示最近的品質檢查。
+- 用 API 暫停伺服器以釋放記憶體，主控台可以恢復。
+- [命令列](/docs/guides/cli)：聊天、模型管理、效能量測、清快取和診斷。
+
+## 看它做得好不好
+
+- [效能實測](/docs/guides/benchmarks)。
+- [改動怎麼檢查](/docs/developers/verification)。
+
+## 接著看
+
+- [快速開始](/docs/getting-started/quickstart)
+- [模型支援](/docs/guides/model-support)

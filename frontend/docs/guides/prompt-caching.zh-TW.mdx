@@ -1,191 +1,123 @@
 ---
 title: 提示詞快取
-description: Yunshu 如何重用共同提示詞前綴的 KV 快取、命中如何顯示在 usage 中，以及控制記憶體、SSD 儲存與精度的選項。
+description: Yunshu 重用模型已讀過的內容，讓長對話也能快速開始回覆。
 ---
 
-代理與聊天的流量會一再重複：每一輪都會重送 system prompt、工具清單與到目前為止的整段對話。Yunshu 會保留先前提示詞的注意力狀態（KV 快取），當新的提示詞以相同的 token 開頭時，就略過那一段的預填，只處理新增的 token。這會降低第一輪之後每一輪的首 token 延遲，而且不需要修改用戶端。
+對話越長，模型每一輪要重讀的內容就越多。Yunshu 會記住已經讀過的部分，只讀新的內容，所以長對話也能很快開始回覆。這件事自動完成，你的程式不用改。
 
-重用是**自動**的。下面提到的各 API 方言欄位（`cache_control`、`prompt_cache_breakpoint`）只是建立在同一份快取之上的提示與回報控制，並非必要。
+這份記憶叫做提示詞快取（APC）。
 
-## 快取如何運作
+## 確認有沒有用到
 
-所有模型都用同一種方式服務，共用一套前綴快取。
-
-| 服務路徑 | 服務對象 | 前綴快取 | 說明 |
-|---|---|---|---|
-| 引擎 | 所有模型（視覺語言與純文字模型），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精確檢查點 | 以提示詞 token 為鍵；視覺與音訊輸入另以媒體內容為鍵。預設開啟，有 RAM 預算與 SSD 層 |
-
-命中的條件是新提示詞必須以快取中的 token 完全相同地開頭。提示詞前段任何變動（例如每一輪都會變的 system reminder）都會讓之後的內容位移，降低重用率。對含有循環層的模型（Qwen3.5 家族混用注意力與 GatedDeltaNet 層），引擎儲存的是精確檢查點，同時包含某個 token 位置的注意力 KV 與循環狀態，所以命中時還原的狀態與冷啟動預填產生的完全一致。
-
-除了對話本身的檢查點，引擎也會為 system 回合的結尾（system prompt 加工具清單）保留一個檢查點，因此以相同 system prompt 與工具開始的新工作階段可以重用這個開頭。對話變長時，較新的檢查點會取代作為其前綴的舊檢查點，所以一段長對話只會保留一份，而不是每輪一份。
-
-同時抵達、開頭同樣很長的請求（並行的 agent、對同一份文件的批次處理）只讀一次開頭：後到的請求在第一個請求仍在推進、且等待比自己讀更快時，等它的檢查點，然後從那裡接續。
-
-## 在 usage 中看到快取命中
-
-各方言的標準 usage 欄位會回報有多少提示詞 token 來自快取。
-
-| API | 欄位 |
-|---|---|
-| Chat Completions | `usage.prompt_tokens_details.cached_tokens` |
-| Responses | `usage.input_tokens_details.cached_tokens` |
-| Messages | `usage.cache_read_input_tokens`（從快取讀取的 token）與 `usage.cache_creation_input_tokens`（本輪寫入的可快取前綴）。`input_tokens` 是其餘部分，所以三者相加等於提示詞大小 |
-
-串流時，相同的欄位會出現在 usage chunk（chat，需 `stream_options: {"include_usage": true}`）、`response.completed` 事件（Responses）以及 Messages 的 usage 事件中。
-
-```json
-{
-  "usage": {
-    "prompt_tokens": 3273,
-    "completion_tokens": 120,
-    "total_tokens": 3393,
-    "prompt_tokens_details": { "cached_tokens": 3264 }
-  }
-}
-```
-
-Yunshu 另外加入一個 `x_yunshu` 物件（非串流回應還有 `X-Yunshu-Cached-Tokens`、`X-Yunshu-Cache-Tier` 與 `X-Yunshu-Cache-Reload-Ms` 標頭），說明命中來自哪一層。這些是附加欄位，SDK 會直接忽略。
-
-```json
-"x_yunshu": {
-  "cached_tokens": 13867,
-  "cache": { "tier": "ram", "cached_tokens": 13867, "reload_ms": 41.2 }
-}
-```
-
-`tier` 為 `ram`、`warm`、`ssd` 或 `none`。`reload_ms` 是查找花費的時間，包含從 SSD 讀取。設定了多個儲存層時，`ssd` 命中還會帶有 `device`。未知的欄位為 `null`。
-
-### 用 OpenAI SDK 驗證
+送出兩個開頭很長且相同的請求，看 `cached_tokens`。
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="local")
+notes = "You answer questions about these notes. " + "The meeting is on Friday. " * 600
 
-long_context = "You are a careful assistant. " + "Reference text. " * 600
-for question in ["What is this about?", "Summarize it in one line."]:
+for question in ["When is the meeting?", "Say it in one word."]:
     r = client.chat.completions.create(
-        model="local",
-        messages=[
-            {"role": "system", "content": long_context},
-            {"role": "user", "content": question},
-        ],
+        model="Qwen3.5-9B-MLX-4bit",
+        messages=[{"role": "system", "content": notes}, {"role": "user", "content": question}],
         max_tokens=64,
     )
     print(r.usage.prompt_tokens, r.usage.prompt_tokens_details.cached_tokens)
 ```
 
-第一次呼叫的 `cached_tokens` 很小或為零；第二次會回報提示詞的大部分。
+第一行顯示 `0` 或很小的數字，第二行是提示詞的大部分。
 
-## 請求欄位
+## 讓快取更常命中
 
-### Anthropic `cache_control`
+能重用的部分，必須從第一個 token 開始完全一樣。
 
-在 `POST /v1/messages` 上，`cache_control: {"type": "ephemeral"}` 可標記 system 區塊、訊息內容區塊或工具上的快取斷點；頂層的 `cache_control` 也會被接受，作為自動標記。`ttl` 可為 `"5m"`（預設）或 `"1h"`；最多支援四個斷點。
+1. 每一輪的 system prompt 和工具清單保持不變。
+2. 會變動的東西（例如時間、隨機 id）放在靠後面。
+
+開頭只要改一個地方，後面全部都要重讀。
+
+## 數字在哪裡看
+
+| API | 重用 token 數的欄位 |
+|---|---|
+| Chat Completions | `usage.prompt_tokens_details.cached_tokens` |
+| Responses | `usage.input_tokens_details.cached_tokens` |
+| Messages | `usage.cache_read_input_tokens` |
+
+在 Messages，`input_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens` 加起來等於提示詞大小。只有你自己標了中斷點，`cache_creation_input_tokens` 才會大於零。
+
+Yunshu 也會告訴你重用的部分來自哪裡。看 `x_yunshu.cache.tier`，值是 `ram`、`warm`、`ssd` 或 `none`。Chat Completions 放在最外層，Messages 和 Responses 放在 `usage` 裡。非串流回應還會帶 `X-Yunshu-Cached-Tokens` 和 `X-Yunshu-Cache-Tier` 標頭。
+
+## 決定要保留多少
+
+快取先放在記憶體，放不下的移到 SSD，重新啟動後還在。
+
+| 設定 | 預設 | 作用 |
+|---|---|---|
+| `YUNSHU_APC_MEMORY_GB` | 自動 | 快取用的記憶體，所有模型共用。設 `0` 關閉快取。 |
+| `YUNSHU_APC_DISK` | 開 | 把被擠出記憶體的項目留在 SSD |
+| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | 放在 SSD 的哪裡 |
+| `YUNSHU_APC_DISK_GB` | 自動 | 大小上限。自動是磁碟的四分之一，最多 64 GiB。 |
+| `YUNSHU_APC_DISK_TIERS` | 無 | SSD 之下的其他儲存位置，格式 `PATH[@GiB]`，用逗號分隔 |
+| `YUNSHU_CACHE_RESERVE_GB`、`YUNSHU_CACHE_RESERVE_PCT` | `20`、`10` | 快取永遠不佔用的磁碟可用空間，取較大者 |
+| `YUNSHU_CACHE_STALE_DAYS` | `7` | 超過這麼久沒用的項目優先刪除 |
+
+換成同一個模型的另一個版本，不會重用舊項目。
+
+用 `cache` 指令查看磁碟用量和清理。`gc` 只回報，加上 `--apply` 才會刪除。
+
+```bash
+yunshu cache status
+yunshu cache gc
+yunshu cache gc --apply
+```
+
+## 標記要保留的位置
+
+不標記也可以。當你的程式本來就會送這些欄位，或你想把中斷點放在精確位置時再用。
+
+在 Messages，`cache_control: {"type": "ephemeral"}` 可以標在 system 區塊、訊息區塊或工具上。`ttl` 是 `5m` 或 `1h`，一個請求最多四個中斷點。
 
 ```python
 import anthropic
 
-client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="sk-local")
+client = anthropic.Anthropic(base_url="http://localhost:8000", api_key="local")
+notes = "The meeting is on Friday. " * 600
 
-msg = client.messages.create(
-    model="local",
+r = client.messages.create(
+    model="Qwen3.5-9B-MLX-4bit",
     max_tokens=128,
-    system=[
-        {"type": "text", "text": "<long reference document>", "cache_control": {"type": "ephemeral"}},
-    ],
-    messages=[{"role": "user", "content": "Question about the document."}],
+    system=[{"type": "text", "text": notes, "cache_control": {"type": "ephemeral"}}],
+    messages=[{"role": "user", "content": "When is the meeting?"}],
 )
-print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
+print(r.usage.cache_creation_input_tokens, r.usage.cache_read_input_tokens)
 ```
 
-需要知道的行為：
+Chat Completions 和 Responses：
 
-- 標記只是提示，請求不會因為標記而被拒絕。如果模型的聊天模板丟掉或重複了標記（Qwen 模板會移除先前回合的推理內容，所以放在思考區塊上的標記會消失），請求會在沒有明確檢查點的情況下處理，並在伺服器日誌中寫明原因。
-- 在引擎上，標記會經由實際的聊天模板（包含原生工具定義）對應，`cache_creation_input_tokens` 與 `cache_read_input_tokens` 回報的是真實的檢查點寫入與讀取。
+- `prompt_cache_options` 接受 `{"mode": "implicit" | "explicit", "ttl": "30m"}`。
+- 在文字部分加 `prompt_cache_breakpoint`，標記該部分的結尾。
+- `prompt_cache_key` 會接受但沒有作用。要重用什麼只看提示詞本身。
 
-### OpenAI `prompt_cache_*`
+## 把用戶隔開，或什麼都不留
 
-Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
+用同一台伺服器的人共用一份快取。回覆特別快，就可能透露別人送過一樣的開頭。
 
-| 欄位 | 行為 |
-|---|---|
-| `prompt_cache_key` | <Support status="partial">接受並傳遞，但不會路由或分割快取。是否重用只由提示詞 token 決定</Support> |
-| `prompt_cache_retention` | <Support status="partial">接受；在引擎上作為 `prompt_cache_options` 的預設 `ttl`</Support> |
-| `prompt_cache_options` | <Support status="supported">支援</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供時套用預設的自動重用 |
-| 文字內容片段上的 `prompt_cache_breakpoint` | <Support status="supported">支援</Support>在該片段結尾設定明確斷點，必須放在文字片段上 |
+- 每位使用者送不同的 `cache_salt` 就能隔開。Chat Completions、Completions、Responses 和 Messages 都接受。
+- 送 `X-Yunshu-Cache-Store: off` 標頭，可以使用已快取的內容，但這次請求什麼都不存。Responses 這時也不保存回覆，除非你送 `store: true`。
 
-## 隔開不同用戶端：`cache_salt`
+## 用品質換記憶體
 
-`cache_salt` 值不同的請求不共用任何前綴快取。同一台伺服器上的兩個使用者不應從彼此的快取時間推知內容時，請在 Chat Completions、Completions、Responses 或 Messages 帶上它；沒帶的請求照舊共用。
+重用快取和重讀一次的結果相同。下面兩個選項省記憶體，但可能改變輸出，所以預設都關閉。
 
-## 什麼都不保留：`X-Yunshu-Cache-Store: off`
+- `YUNSHU_KV_PRECISION=int8`：模型的工作記憶改用 8 位元儲存。
+- `YUNSHU_APC_WARM=int8` 或 `int4`：較舊的項目以有失真的壓縮形式留在記憶體。`lossless` 則是無失真壓縮，不改變輸出。
 
-帶上這個標頭，請求仍會使用已有的快取，但不會在任何快取中留下自己的內容：提示、媒體、工具結果與回覆都不保留。沒有寫明 `store` 的 Responses 請求也不會儲存；請求內容寫明 `store: true` 的仍會儲存。日誌不受影響。
+部分模型載入時會拒絕 `int8`，並告訴你原因。
 
-## 哪些模型不支援
+## 接下來
 
-前綴重用需要能在前綴邊界還原的檢查點。引擎已有特定模型的精確視窗支援（Gemma 4 有具日期的命中／未命中一致性驗證），但不代表所有 rotating cache 模型皆支援。請查閱[模型支援](/docs/guides/model-support)及已載入模型的能力契約。
-
-## 記憶體與儲存選項
-
-所有設定都在設定註冊表中，完整列表見[設定](/docs/guides/configuration)。
-
-### 自動前綴快取（APC）
-
-| 設定 | 預設 | 說明 |
-|---|---|---|
-| `YUNSHU_APC_MEMORY_GB` | auto | 前綴快取的記憶體（GiB），所有已載入模型共用；`0` 停用。未設定：在 SSD 層前面 1 GiB；沒有 SSD 層時最多剩餘記憶體的一半，上限 32 GiB |
-| `YUNSHU_APC_DISK` | 開 | SSD 層：被 RAM 淘汰的檢查點（以及關機時仍在 RAM 的檢查點）會寫到磁碟，下次直接讀回而不重新計算。位元精確、無損；快取可跨重啟保留。設為 `0` 則只用 RAM |
-| `YUNSHU_APC_DISK_DIR` | `~/.yunshu/cache/apc` | SSD 層的位置；可指向快速的外接磁碟以保持內建磁碟乾淨 |
-| `YUNSHU_APC_DISK_GB` | 自動 | 整個目錄的 SSD 層容量上限（未設定：磁碟區的四分之一，最多 64 GiB） |
-| `YUNSHU_APC_DISK_TIERS` | 未設定 | SSD 目錄之下的更多儲存層（外接 SSD、HDD、NAS 掛載），格式為 `PATH[@GiB]`；啟動時會量測各磁碟區並依實測讀取速度排序 |
-| `YUNSHU_APC_WARM` | `off` | 為被淘汰的檢查點多加一層 RAM：`lossless`（壓縮、位元精確）或有損的 `int8` / `int4` |
-| `YUNSHU_APC_DISK_CHUNKS` | 開 | 長對話（32768 個 token 以上）會以共用區塊存到 SSD，下一輪只寫入新增的部分，SSD 層對一段對話只保留一份，而不是每一輪一份。還原後的提示與存入的完全相同。`0` 則每個檢查點存成一個檔案。與 `YUNSHU_APC_DISK_TIERS` 並用時不啟用 |
-| `YUNSHU_CACHE_RESERVE_PCT`、`YUNSHU_CACHE_RESERVE_GB` | `10`、`20` | 磁碟區上任何快取寫入都不得動用的剩餘空間 |
-| `YUNSHU_CACHE_STALE_DAYS` | `7` | 超過此天數未使用、或模型已改變的命名空間會優先被清除 |
-
-SSD 中的狀態以檢查點的權重作為命名空間，所以就地替換模型不會讀到過期的狀態。
-
-### SSD 上的超長提示
-
-數十萬 token 的長對話被移到 SSD 之後，只要可用記憶體讀得下，下一輪會直接讀回，而不是重新預填；32768 個 token 以上的提示在查詢時，也會先等幾秒讓仍在寫入的檢查點完成，所以緊接著的下一輪能找到它。記憶體連這樣都不夠時，才會從頭預填，結果正確但較慢。還原的提示在 `x_yunshu.cache.tier` 顯示為 `ssd`。
-
-### 管理 SSD 快取
-
-```bash
-yunshu cache status        # 各 SSD 快取的大小、上限與問題
-yunshu cache gc            # 試跑：回報過期或損毀的項目
-yunshu cache gc --apply    # 刪除它們並修剪到容量上限
-```
-
-`yunshu doctor` 也會印出快取目錄、大小與剩餘空間。
-
-## 預設無損，有損由你選擇
-
-從 RAM 或 SSD 重用精確檢查點，得到的狀態與冷啟動預填完全相同。下列選項則以輸出品質換取記憶體。它們是預設為無損的使用者選項，不會被自動啟用。
-
-| 設定 | 效果 |
-|---|---|
-| `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 層的 row：`int8` 以 int8 編碼加每組縮放值儲存 KV，記憶體與讀取頻寬約減半。預設 `bf16`。Flash-Next 與 generic 層模型在載入時拒絕它 |
-| `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的檢查點以量化形式留在 RAM；命中時還原的是反量化的 K/V，輸出可能與冷啟動預填不同。SSD 層仍保存精確狀態 |
-
-## 支援狀況
-
-| 功能 | 狀態 |
-|---|---|
-| 自動前綴重用 | <Support status="supported">支援</Support> |
-| usage 中的 `cached_tokens` 與 `cache_read_input_tokens` | <Support status="supported">支援</Support> |
-| `system` 區塊上的 `cache_control` | <Support status="supported">支援</Support> |
-| 訊息區塊與工具上的 `cache_control` | <Support status="partial">以聊天模板保留的標記為限</Support> |
-| `prompt_cache_key` | <Support status="partial">接受，無作用</Support> |
-| `prompt_cache_options`、`prompt_cache_breakpoint` | <Support status="partial">文字片段上的明確斷點</Support> |
-| 滑動視窗模型的前綴快取 | <Support status="partial">快取能精確還原時支援（例如 Gemma 4）</Support> |
-| 具名的快取內容物件（Gemini 風格的 `cachedContents`） | <Support status="unsupported">不提供</Support> |
-
-## 相關頁面
-
-- [Messages](/docs/api/messages)、[Chat Completions](/docs/api/chat-completions) 與 [Responses](/docs/api/responses)
-- [架構](/docs/developers/architecture)
+- [Chat Completions](/docs/api/chat-completions)
+- [Messages](/docs/api/messages)
 - [設定](/docs/guides/configuration)
-- [模型支援](/docs/guides/model-support)

@@ -1,9 +1,42 @@
 ---
-title: Gemini
-description: Google Gemini API routes under /v1beta so the Gemini SDKs and Gemini CLI can talk to Yunshu, with a precise list of what is real and what is not.
+title: Gemini API
+description: Use Google's Gemini SDKs and Gemini CLI with the models on your Mac.
 ---
 
-Yunshu answers the Gemini API under `/v1beta`, so tools written for it (the `google-genai` SDKs and the Gemini CLI) can point at the server. A request is parsed to the chat-completions shape and runs on the chat route in process, so model routing, authentication, quotas, the prefix cache, tool calling and constrained decoding behave exactly as on the OpenAI routes; the answer is written back as `GenerateContentResponse` objects. The non-streaming body is the fold of the stream.
+Yunshu speaks the Gemini API under `/v1beta`, so programs written for Gemini can talk to your own models. Nothing is sent to Google.
+
+## Send a request
+
+<Tabs items={["Python", "curl"]}>
+<Tab value="Python">
+
+```python
+from google import genai
+
+client = genai.Client(api_key="not-needed", http_options={"base_url": "http://localhost:8000"})
+reply = client.models.generate_content(model="mlx-community/Qwen3.5-9B-MLX-4bit", contents="Say hi")
+print(reply.text)
+```
+
+</Tab>
+<Tab value="curl">
+
+```bash
+curl "http://localhost:8000/v1beta/models/mlx-community/Qwen3.5-9B-MLX-4bit:generateContent" \
+  -H "Content-Type: application/json" \
+  -d '{"contents": [{"parts": [{"text": "Say hi"}]}]}'
+```
+
+</Tab>
+</Tabs>
+
+`api_key` can be anything when the server has no key. Otherwise send your key as `x-goog-api-key` or `Authorization: Bearer`. `?key=` also works on these routes, and the key is hidden in logs.
+
+### Use the Gemini CLI
+
+Set `GOOGLE_GEMINI_BASE_URL` to `http://localhost:8000`, set `GEMINI_API_KEY`, and choose `gemini-api-key` as the CLI's `security.auth.selectedType`.
+
+## What you can call
 
 <Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
 <Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
@@ -13,36 +46,35 @@ Yunshu answers the Gemini API under `/v1beta`, so tools written for it (the `goo
 <Endpoint method="GET" path="/v1beta/models" />
 <Endpoint method="GET" path="/v1beta/models/{model}" />
 
-<Callout type="info">
-Send the key as `x-goog-api-key`, `Authorization: Bearer ...` or, on Gemini paths only, `?key=...`. A key in the query string is masked in every server log line. Denials and errors use Google's envelope, `{"error": {"code", "message", "status"}}`. Model names may carry the `models/` prefix. Streaming uses `?alt=sse` for server-sent events, and a JSON array otherwise.
-</Callout>
+`streamGenerateContent` sends server-sent events with `?alt=sse`, and a JSON array without it. `countTokens` counts the prompt. The embedding routes need an embedding model and accept text parts only. The model list takes `pageSize` and `pageToken`.
 
-## What is real
+## What a request can hold
 
-| Route | Status | Behavior |
-| --- | --- | --- |
-| `POST .../{model}:generateContent` | <Support status="supported">real</Support> | `contents` with `text`, `thought`, `inlineData` (image, audio, video), `fileData` (http(s) and data URIs), `functionCall` and `functionResponse` parts; `systemInstruction`; `tools.functionDeclarations`; `toolConfig.functionCallingConfig` (`AUTO`, `NONE`, `ANY`, one allowed name forces that function); `generationConfig` (`temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `seed`, `presencePenalty`, `frequencyPenalty`, `responseMimeType` with `responseSchema` or `responseJsonSchema`, `responseLogprobs`, `thinkingConfig.thinkingBudget`, `thinkingLevel`, `includeThoughts`). `usageMetadata` counts thoughts apart from candidates. |
-| `POST .../{model}:streamGenerateContent` | <Support status="supported">real</Support> | The same request, streamed as `GenerateContentResponse` chunks. |
-| `POST .../{model}:countTokens` | <Support status="supported">real</Support> | The chat template's token count of `contents` (and `generateContentRequest`). |
-| `POST .../{model}:embedContent`, `:batchEmbedContents` | <Support status="supported">real</Support> | Embedding vectors; needs an embedding model. |
-| `GET /v1beta/models`, `GET /v1beta/models/{model}` | <Support status="supported">real</Support> | `name`, `baseModelId`, `inputTokenLimit`, `supportedGenerationMethods`. |
-| `candidateCount` other than 1 | <Support status="unsupported">400</Support> | One candidate per request. |
-| `safetySettings` | <Support status="partial">accepted and ignored</Support> | No safety classifier runs, so no `safetyRatings` come back. |
-| `cachedContent` | <Support status="unsupported">400</Support> | The automatic prefix cache does the job. |
-| `googleSearch`, `urlContext`, `codeExecution` | <Support status="supported">real</Support> | Run on this server's own tools and answer in Gemini's shape: `groundingMetadata`, `urlContextMetadata`, `executableCode` / `codeExecutionResult` parts. A stream answers after the tool loop, one chunk per part. `codeExecution` needs `YUNSHU_CODE_EXECUTION`. |
-| `googleMaps`, `fileSearch`, `computerUse`, `retrieval`, `mcpServers` and other hosted tools | <Support status="unsupported">400</Support> | Named in the error. |
+| Part of the request | Supported |
+|---|---|
+| `contents` | Text, thoughts, `inlineData` (image, audio, video, PDF, text), `fileData` (http and data URIs), `functionCall`, `functionResponse`. |
+| `systemInstruction` | Text. |
+| `tools` | `functionDeclarations`, `googleSearch`, `urlContext`, `codeExecution`. |
+| `toolConfig` | Modes `AUTO`, `NONE`, `ANY`, `VALIDATED`, and `allowedFunctionNames`. |
+| `generationConfig` | `temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `seed`, `presencePenalty`, `frequencyPenalty`, `responseMimeType`, `responseSchema`, `responseJsonSchema`, `responseLogprobs`, `logprobs`, `thinkingConfig`. |
 
-## Clients
+`responseMimeType` is `text/plain`, `application/json` or `text/x.enum`. In `thinkingConfig`, `thinkingBudget: 0` turns thinking off, a positive number limits it and `thinkingLevel` sets the effort. Add `includeThoughts` to see the thinking.
 
-The Gemini CLI speaks this API with `GOOGLE_GEMINI_BASE_URL` set to the server, `GEMINI_API_KEY` set and `security.auth.selectedType` set to `gemini-api-key`. A real run (Qwen2.5-3B-Instruct-4bit) passed raw HTTP, `google-genai` 3.6.1 (generate, stream, usage, function call, JSON-schema output, count tokens) and Gemini CLI 0.71.0 headless, 15 of 15.
+`googleSearch` and `urlContext` use Yunshu's [web search](/docs/guides/web-search), and `codeExecution` its [code execution](/docs/guides/code-execution), which must be turned on. The answer carries `groundingMetadata`, `urlContextMetadata` or code parts. A streamed reply of this kind starts after the tools have run.
 
-```python
-from google import genai
+## What is not supported
 
-client = genai.Client(
-    api_key="ysk-...",
-    http_options={"base_url": "http://localhost:8000"},
-)
-reply = client.models.generate_content(model="my-model", contents="Say hi")
-print(reply.text)
-```
+These return `400` and say so:
+
+- `candidateCount` other than 1.
+- `cachedContent`. Yunshu reuses what it already read on its own.
+- `responseModalities` other than text, and `speechConfig`. Use the [audio](/docs/api/audio) and [images](/docs/api/images) APIs.
+- Other hosted tools, such as `googleMaps`, `fileSearch`, `computerUse`, `retrieval` and `mcpServers`.
+
+`safetySettings` is accepted and ignored, because no safety filter runs and no `safetyRatings` are returned. Errors use Google's format, `{"error": {"code", "message", "status"}}`.
+
+## Next steps
+
+- [Connecting clients](/docs/guides/clients)
+- [Web search and fetch](/docs/guides/web-search)
+- [Chat Completions](/docs/api/chat-completions)

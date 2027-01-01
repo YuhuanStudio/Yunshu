@@ -31,7 +31,11 @@ async def cycle(path: str) -> tuple[int, int, int]:
     eng = Engine(path)
     await eng.start()
     ids = eng._tokenizer.encode("hello there, how are you today?")
-    list(eng._batch_runner.iter_tokens(ids, max_tokens=8, stats=RunStats(), allow_draft=False))
+    list(
+        eng._batch_runner.iter_tokens(
+            ids, max_tokens=8, stats=RunStats(), allow_draft=False
+        )
+    )
     loaded = active()
     await eng.stop()
     del eng, ids
@@ -45,7 +49,9 @@ def main() -> int:
     for i in range(2):
         before, loaded, after = asyncio.run(cycle(path))
         held = after - before
-        print(f"cycle {i}: before {before / 1e6:.1f} MB, loaded {loaded / 1e6:.1f} MB, after stop {after / 1e6:.1f} MB, held {held / 1e6:.1f} MB")
+        print(
+            f"cycle {i}: before {before / 1e6:.1f} MB, loaded {loaded / 1e6:.1f} MB, after stop {after / 1e6:.1f} MB, held {held / 1e6:.1f} MB"
+        )
         bad |= held > ALLOWANCE or loaded - before < 100 << 20
     print("PASS" if not bad else "FAIL")
     return 1 if bad else 0

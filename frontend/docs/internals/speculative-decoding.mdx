@@ -1,86 +1,75 @@
 ---
 title: Speculative decoding
-description: How Yunshu drafts and verifies several tokens per step with DFlash2 or the MTP head, why greedy output is identical with speculation on or off, and which models and requests take part.
+description: How Yunshu guesses several tokens and lets the model check them in one pass, and which models and requests take part.
 ---
 
-Speculative decoding drafts several tokens cheaply and verifies them in one forward pass of the target model. Yunshu uses it so that decode runs faster without changing the output.
+A model writes one token per pass. Speculative decoding has something cheap guess the next few tokens, and the model checks them all in one pass. It keeps the guesses that match what it would have written and drops the rest. Text that is easy to guess comes out faster.
 
-## What it does
+A wrong guess costs time. It never decides a token.
 
-For the **Qwen3.5 family on the batch runner** (the architectures whose manifest declares a drafter, `registry.is_spec_model_type`: `qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`), `spec_select.choose` picks a drafter in this order:
-
-1. `YUNSHU_DRAFT`: a drafter directory, `mtp` to force the checkpoint's MTP head, or `off` to disable drafting.
-2. Otherwise, a **DFlash2 drafter** found in the models directory or the Hugging Face cache whose `config.json` matches the target (same layer count and hidden size). This is automatic.
-3. Otherwise, the checkpoint's own **MTP head** when it has one (`YUNSHU_MTP`).
-4. Otherwise, plain decode.
-
-The block size is the drafter's trained block for DFlash and for MTP 2 on Flash-Next (qwen4) and 6 on other models, unless `YUNSHU_MTP_BLOCK_SIZE` is set. Drafting runs on the **round driver**: every request is a row, and draft-and-verify rounds run for all rows together, each row drafting at the depth its acceptance allows. A row's output does not depend on which rows share its step, so verification is lossless.
-
-Other drafting sources:
-
-- **Prompt-copy rounds.** A round can propose the continuation of the longest earlier occurrence of the current tail in the request's prompt plus generated text. The same verify checks it. `YUNSHU_SPEC_COPY_ROWS` sets the verify rows (default 32; `0` turns it off). Dense and MoE Qwen3.5 only; Flash-Next's DFlash rows have no copy drafter.
-- **Draft tree.** `YUNSHU_SPEC_TREE` (`auto`) uses a draft-tree verifier for eligible greedy requests with the DFlash2 drafter.
-- **Generic and dense layers.** Greedy rows may request n-gram or suffix speculation with `spec_decode` or `YUNSHU_NGRAM_DEFAULT`. Rows draft beside other rows; eligibility depends on a cache that can trim or roll back and on windowable processors. Head and external-drafter support is described below.
-- **Text-only checkpoints.** Lossless n-gram or suffix speculation on greedy requests (`YUNSHU_NGRAM_DEFAULT`, off by default; a request can ask for it with `spec_decode`), and an assistant drafter directory for Gemma 4 text models (`YUNSHU_GEMMA4_ASSISTANT`).
-- **Jump-forward** is a different mechanism for constrained output (tokens forced by a grammar are emitted without a forward pass). See [Constrained decoding](/docs/internals/constrained-decoding).
+## One step
 
 ```mermaid
-flowchart TD
-  A["Request on Qwen3.5 family"] --> B{"YUNSHU_DRAFT"}
-  B -->|"off"| P["Plain decode on invariant kernels"]
-  B -->|"path"| D["DFlash drafter at path"]
-  B -->|"mtp"| M["MTP head"]
-  B -->|"unset"| C{"Matching DFlash2 found"}
-  C -->|"yes"| D
-  C -->|"no"| E{"Checkpoint has MTP head"}
-  E -->|"yes"| M
-  E -->|"no"| P
-  D --> V["Draft, verify in one pass"]
-  M --> V
+flowchart LR
+  A["Drafter guesses a few tokens"] --> B["Model checks them in one pass"]
+  B --> C["Keep the matching start"]
+  C --> D["Add the model's own next token"]
+  D --> A
 ```
 
-The diagram shows how the drafter is chosen when a model loads; speculation then runs per row on the round driver.
+The round driver runs this for all decoding rows at once. It gives more guesses to rows whose guesses land more often, and fewer when a wider pass costs more than it saves.
 
-## Why (design decision)
+## Where the guesses come from
 
-Speculation is only worth shipping if it is invisible to the user. Yunshu therefore makes the verify step arithmetically identical to ordinary decode instead of accepting small numerical differences. Drafts are always verified by the target, so a wrong draft costs time, never correctness.
+- **MTP head.** A small extra part that some checkpoints ship for this purpose.
+- **DFlash drafter.** A separate small model trained for one target model.
+- **Copy from the context.** The round proposes what followed the same words earlier in the prompt or reply.
+- **n-gram.** The same idea without any model, for models that have no drafter.
 
-## Guarantees
+## Which models draft without being asked
 
-- **Spec on equals spec off.** With speculative decoding on, greedy output is token-identical to the same engine with it off. Every target-model matmul for decode (one row) and verify (a few rows) goes through one kernel whose per-row result does not depend on how many rows share the call, and the attention and GatedDeltaNet verify paths are bit-exact against single-row decode. These batch-invariant kernels are Metal kernels compiled at runtime under `python/yunshu_engine/kernels/`. A spec-family model with drafting off still runs the lane's plain-decode arithmetic, so the identity holds for that case too.
-- **Sampled requests** draw position-keyed noise, so the result does not depend on which tokens were drafted.
-- **Draft models keep stock kernels**; only target modules are rerouted, and prefill chunks keep their own kernels.
-- **Not claimed:** bit-identity to stock MLX single-row decoding. Different reductions move logits by rounding-level amounts, and that drift is accepted. The hard gate is identity within one Yunshu version.
-- **Drafter quantization is lossless in effect.** `YUNSHU_DRAFT_BITS` (default 8) changes only the drafter's weights; drafts are verified, so output is token-identical for every value.
+Only the Qwen3.5 and Qwen4 model families do. The choice is made when the model loads:
 
-## Knobs
+1. `YUNSHU_DRAFT` wins if set.
+2. A Qwen3.5 model takes a matching DFlash drafter from your models directory or the Hugging Face cache.
+3. Otherwise the checkpoint's MTP head is used.
+4. Without either, the model decodes one token at a time.
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_DRAFT` | unset | Drafter directory, `mtp`, or `off` |
-| `YUNSHU_MTP` | on | Use the checkpoint's MTP head |
-| `YUNSHU_MTP_BLOCK_SIZE` | unset | Draft block; unset means 2 for Flash-Next MTP, 6 for other MTP, and the trained block for DFlash |
-| `YUNSHU_SPEC_TREE` | `auto` | `off`, `tree` or `auto` draft-tree verifier |
-| `YUNSHU_SPEC_COPY_ROWS` | `32` | Verify rows for prompt-copy rounds; `0` disables |
-| `YUNSHU_DRAFT_BITS` | `8` | DFlash drafter weight bits (`8`, `4`, or `0` for shipped bf16) |
-| `YUNSHU_NGRAM_DEFAULT` | off | Text models: n-gram speculation on greedy requests |
-| `YUNSHU_GEMMA4_ASSISTANT` | unset | Assistant drafter directory for Gemma 4 text models |
-| `YUNSHU_DRAFT_MODEL` | unset | Stable user option, not lossless: external `mlx-lm` draft model for greedy lone rows on the generic layer; see [Options that can change output](/docs/guides/options) |
+A few model types are faster without drafting and start with it off. When the MTP head would be chosen, the engine also times it against plain decoding while idle and keeps the faster (`YUNSHU_SPEC_CALIBRATE`).
 
-## Limits
+| `YUNSHU_DRAFT` | Effect |
+|---|---|
+| a directory | Use that DFlash drafter; a drafter for another model is an error |
+| `mtp` | Use the checkpoint's MTP head |
+| `dmtp` | Qwen4 only: run the MTP head and a DFlash drafter, each round using the faster |
+| `off` | No drafting |
 
-- The lossless guarantee does not cover `YUNSHU_DRAFT_MODEL`: its output can differ from plain decode. See [Options that can change output](/docs/guides/options).
-- Packed layers use their declared MTP or DFlash path. Generic and dense rows use only an eligible opt-in drafter; an unsupported cache or processor keeps plain decode.
-- Rows with processors outside the driver's windowable set, XTC sampling or non-invariant guides decode one token a round without drafting.
-- An Apple Paravirtual Metal host runs the generic layer without speculation.
-- LoRA adapters and custom logits processors are rejected for VLMs, and processors that are not draft-safe keep a row from drafting.
+`yunshu tune spec <model>` measures the choices on your Mac. The load log prints a line that starts with `Speculative decoding:`.
 
-## How to verify
+## Other model families
 
-Counters are available at `GET /v1/yunshu/spec-decode`, as Prometheus `yunshu_spec_decode_*` metrics, and per request in `x_yunshu.speculative`. The startup log prints the chosen path ("Speculative decoding: ..."). Identity is checked by the `yunshu-verify ab` tool (see [Verification](/docs/developers/verification)); relevant unit tests are `tests/unit/test_spec_off_invariant.py`, `tests/unit/test_spec_select.py`, `tests/unit/test_dflash_draft.py`. Measured decode numbers are in [Benchmarks](/docs/guides/benchmarks).
+For them drafting is opt-in. A greedy request sets `spec_decode: true`, or you set `YUNSHU_NGRAM_DEFAULT=1`. This uses n-gram guesses, which help text that repeats its context and can slow free prose.
 
-## More drafter choices
+Other drafters for these models:
 
-`YUNSHU_DRAFT=dmtp` on Flash-Next needs both an MTP head and a matching DFlash2 drafter. It chooses between their rounds by recently observed tokens per millisecond and occasionally retries the other. It trains no adapter; the target verifies every draft. `yunshu tune spec <model>` measures the available modes.
+- `YUNSHU_GENERIC_HEAD=request` or `default` loads a draft head that the checkpoint ships.
+- `YUNSHU_GEMMA4_ASSISTANT` points at a Gemma 4 assistant drafter.
+- `YUNSHU_DRAFT_MODEL` points at a separate small model. It drafts greedy requests that run alone.
 
-`YUNSHU_GENERIC_HEAD=off` leaves checkpoint draft heads unloaded. `request` loads the declared head and drafts when the request sets `spec_decode`; `default` also enables it for greedy rows. Declared heads include DeepSeek-V4-Flash DSpark and GLM-5.3 MTP. Their generic-layer verify windows use one-token arithmetic per position; measured families have scoped parity checks. This is not a certification of every upstream architecture.
+## Is the output the same?
+
+Verification uses arithmetic that does not depend on how many rows share a pass. A sampled request with a seed is keyed by token position, so a draft does not change the draw.
+
+Do not rely on identical tokens between two runs. With the MTP head, the draft depth follows measured timing, and greedy replies may differ between runs.
+
+## Requests that do not draft
+
+- XTC sampling.
+- Custom or unusual logit processors. Repetition, frequency and presence penalties and logit bias are fine.
+- Most constraints other than tool calls and response formats. See [Constrained decoding](/docs/internals/constrained-decoding).
+
+The reply's `x_yunshu.speculative` says whether a request drafted and, if not, why. Totals are at `GET /v1/yunshu/spec-decode`.
+
+## Where the code is
+
+`spec_select.py` chooses the drafter. `round_driver/` runs the steps. `blocks/speculative.py` holds the accept rule, and `round_driver/allocate.py` decides how deep each row drafts.

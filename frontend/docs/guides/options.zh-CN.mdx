@@ -1,49 +1,74 @@
 ---
-title: 可能改变输出的选项
-description: 输出不保证与默认路径相同的可选设置，以及将它们与无损默认值区分开来的规则。
+title: 会改变回答的设置
+description: 哪些设置用输出精度换内存或速度、各自的代价，以及如何打开。
 ---
 
-Yunshu 的规则很简单：**无损**优化（与普通路径生成相同的 token）可以成为默认值；**有损或输出不相同**的优化则是稳定的用户选项，默认关闭，不会因为某次基准测试就替你打开。本页列出所有这类选项。默认值定义在设置注册表（`python/yunshu_engine/settings.py`），实际生效的值可用 `yunshu config` 查看。完整设置表请见[配置](/docs/guides/configuration)。
+除非你另有要求，Yunshu 保持模型的完整精度。本页的设置可以节省内存或时间，也可能让模型给出不同的回答。它们默认全部关闭。
+
+只在需要它省下的东西时打开。打开后用几条你自己的提示词，比较开和关的结果。
+
+## 打开一个设置
+
+下面两种方式任选。示例把 KV 缓存（模型对读过内容的记忆）改用 8 位保存。
+
+```bash
+yunshu config set kv_precision int8          # saved in the config file
+yunshu serve --set YUNSHU_KV_PRECISION=int8  # this run only
+```
+
+重启服务器，再运行 `yunshu config` 查看当前值和来源。主控台的“设置 → 生效设置”也能看到。
+
+## 节省内存
+
+| 设置 | 可用值 | 代价 |
+|---|---|---|
+| `YUNSHU_KV_PRECISION` | `int8`；纯文本模型还有 `auto`、`q2`、`q3`、`q4` | `int8` 省下约一半缓存内存，有少量误差 |
+| `YUNSHU_APC_WARM` | `int8`、`int4` | 保存的提示词占用更少内存；复用时回复可能不同 |
+| `YUNSHU_QUANT_MODE` | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 权重变小，精度更低 |
+| `YUNSHU_IMAGE_QUANTIZE` | `8`、`4` | 图片模型变小；`4` 的构图会明显不同 |
+| `YUNSHU_ESTREAM_PRUNE_COVERAGE` | `0.05` 到 `1` | 大型混合专家模型永远不加载最少用到的部分 |
+
+- 默认的 `bf16` 让缓存保持精确。Qwen3.8-Flash-Next 只接受 `bf16`，设其他值会加载失败。能看图的模型只接受 `bf16` 或 `int8`。
+- `YUNSHU_APC_WARM=lossless` 同样节省内存，而且完全不改变结果。
+- `YUNSHU_QUANT_CONFIG` 设置 `affine` 的位数和分组大小，例如 `4,64`。
+- `kv_precision` 和 `quantize` 也可以写在单个模型的 `model_settings.json` 里。
+- 裁剪还有 `YUNSHU_ESTREAM_PRUNE_MODE` 和 `YUNSHU_ESTREAM_PRUNE_CRITERION`。它需要该模型的使用统计文件。见 [expert streaming](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/EXPERT_STREAMING.md)。
+
+## 换取速度
+
+| 设置 | 可用值 | 适用对象 |
+|---|---|---|
+| `YUNSHU_DRAFT_MODEL` | 小模型的路径 | Qwen3.5 系列和 Flash-Next 以外的模型 |
+| `YUNSHU_ANE_FFN_SPLIT` | `splash` | 能看图的 Qwen3.5 系列模型：读长提示词时同时使用神经引擎 |
+| `YUNSHU_DECODE_ATTN_QUANT` | `8`、`6` | Inkling-2 模型：写得快一些，多占内存 |
+| `YUNSHU_JUMP_FORWARD` | `1` | 受 schema 或文法限制的回复：固定的字一次补上 |
+| `YUNSHU_AUX_PLACEMENT` | 例如 `rerank=ane` | 把重排序、嵌入或 OCR 放到神经引擎或 CPU |
+
+- 草稿模型猜后面的字，主模型负责检查。两者要使用同一套词表，并且只对带 `spec_decode` 且 `temperature: 0` 的请求生效。
+- 神经引擎分工首次启动需要约一分钟做校准，也会多占内存。
+- 设 `ocr=ane` 或 `ocr=cpu` 时，改由 Apple Vision 读图而不用 OCR 模型，且只返回纯文本。
+
+## 读更长的内容
+
+`YUNSHU_YARN_FACTOR=4` 把 Qwen3.5 系列模型的上下文长度扩大到四倍。Qwen3.8-27B 是从 262,144 变为 1,048,576 个 token。
 
 <Callout type="warn">
-第一节的选项（`YUNSHU_DRAFT_MODEL`）是稳定选项，不是实验功能，但**不保证生成与默认路径相同的 token**。只有在你接受输出可能与普通解码不同时才开启。它的限制见下文。
+每个请求的计算都会改变，短请求也一样。对超长内容记得多清楚，因模型而异。要依赖它之前，先用自己的资料验证。
 </Callout>
 
-## 输出不相同的服务选项
+## 旧款 Mac
 
-`YUNSHU_DRAFT_MODEL` 适用于由 round driver 通用层服务的请求。Qwen3.5 系列与 Flash-Next 层有自己的无损推测解码（MTP、DFlash），不使用它。请见[推测解码](/docs/internals/speculative-decoding)。
+`YUNSHU_SDPA_CHUNK=1` 让 M1 到 M4 处理 Gemma 4 的长提示词时少占内存。结果在最后几位会有差异。
 
-| 设置 | 默认值 | 作用 |
-|---|---|---|
-| `YUNSHU_DRAFT_MODEL` | 未设置 | 外部 `mlx-lm` draft 检查点的路径；为带有 `spec_decode` 的请求（贪婪的单独 row，词表与目标模型相同）生成草稿 |
+## 默认就有的小差异
 
-### 外部 draft 模型（`YUNSHU_DRAFT_MODEL`）
+有两个默认值偏向速度，多次运行之间可能略有不同：
 
-`YUNSHU_DRAFT_MODEL` 会加载另一个较小的 `mlx-lm` 检查点（`round_driver/draftlm.py`），并用它生成草稿。未设置时不会加载第二个模型。
+- 对话的下一轮会复用上一条回复的缓存。结果和整段重读相比，最后几位可能不同。设 `YUNSHU_NEXT_TURN_PREFILL=stride`，服务器空闲时会把回复重读一遍。
+- 打开草稿推测时，`YUNSHU_MTP` 的说明指出，贪心采样（`temperature: 0`）的回复在多次运行之间可能不同。设 `YUNSHU_DRAFT=off` 可关闭推测。
 
-- 普通语言模型就能当 draft，不需要训练过的 EAGLE head。
-- 只有带有 `spec_decode` 的贪婪单独 row 会这样起草，且 draft 必须与目标模型共用词表。
-- 输出不保证与普通解码逐 token 相同。
-- 当你有一个与大型文本模型相配的小型 draft，且重视速度胜过精确复现时才使用。要无损推测请用 n-gram 或 suffix 草稿（`YUNSHU_NGRAM_DEFAULT`）或 Qwen3.5 系列 runner。
+## 下一步
 
-## 有损内存选项
-
-这些选项以质量换取内存或磁盘。全部默认关闭（默认值是无损值）。有损选项不会因为基准测试而变成默认值。
-
-| 设置 | 无损默认值 | 有损值 | 作用 |
-|---|---|---|---|
-| `YUNSHU_KV_PRECISION` | `bf16` | `int8` | Qwen3.5 系列 packed 层的 row 使用 int8 KV；内存与带宽较少，注意力有小误差。Flash-Next 与 generic 层模型在加载时拒绝它 |
-| `YUNSHU_DECODE_ATTN_QUANT` | `off` | `8`、`6` | 仅 Inkling-2：单 token 解码步骤读取稠密注意力投影的 affine group-64 8 或 6 位副本（每 token 约少读一半注意力字节；解码 8 位快 7 至 10%、6 位快 10 至 13%；三个测试提示中有两个对稠密解码的平均 KL 约 1e-3，8 位 teacher-forced 192 步中 top-1 一致 188 步；在一个重复代码提示上有少数步骤输出分布明显改变；该步数值上极敏感，无损解码与原生模块在那里本来就相差 KL 5.0，group 32 副本也不能降低）；prefill、verify 块与前缀缓存仍用稠密权重。副本额外占用注意力权重的 8/16 或 6/16 内存 |
-| `YUNSHU_APC_WARM` | `off` | `int8`、`int4` | 压缩的 WARM 前缀层；命中时还原的是反量化的 K/V，输出可能与冷 prefill 不同。`lossless` 则是精确的 |
-| `YUNSHU_QUANT_MODE` | `''`（沿用检查点） | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 加载时在内存中量化权重 |
-
-`YUNSHU_QUANT_CONFIG` 设置 `affine` 的位数与分组大小。内存管理请见[内存管理](/docs/internals/memory)。
-
-## 规则
-
-| 类型 | 例子 | 可以成为默认值吗？ |
-|---|---|---|
-| 无损（输出相同） | 布局、kernel、调度器、batch-invariant 推测、无损缓存压缩 | 可以，需先通过 A/B 与一致性检查；可保留关闭选项 |
-| 有损或输出不相同 | 本页所有选项 | 不可以。作为稳定选项，默认为无损值 |
-
-要确认某个选项是否改变你的输出，请用相同提示在开启与关闭下各做一次贪婪解码并比对 token；一致性工具请见[验证](/docs/developers/verification)。
+- [全部设置](/docs/guides/configuration)
+- [模型支持](/docs/guides/model-support)
+- [提示词缓存](/docs/guides/prompt-caching)

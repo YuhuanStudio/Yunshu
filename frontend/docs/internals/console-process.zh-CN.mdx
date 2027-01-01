@@ -1,115 +1,81 @@
 ---
-title: 控制台进程
-description: 为什么 Web 控制台以独立的轻量进程运行、它代理与记录什么、如何发现引擎、重启与 launchd 如何配合，以及测量时如何让它暂停。
+title: 主控台进程
+description: 网页主控台为什么是独立进程、它提供和记录什么，以及怎样找到引擎。
 ---
 
-Web 控制台不属于引擎进程。`yunshu console` 是一个独立的轻量进程，它提供控制台 UI、在同一个 origin 上代理引擎 API，并记录引擎的历史。本页说明其设计与各个运作部分。控制台页面的使用请见应用内的控制台指南；设置项请见[配置](/docs/guides/configuration)。
+网页主控台在自己的小进程里运行。引擎重启或崩溃时，页面和图表照样可用。两个进程之间走普通 HTTP。
+
+## 启动
+
+```bash
+yunshu serve -m YOUR_MODEL
+```
+
+这会在端口 8000 启动引擎，在 8100 启动主控台。打开 `http://localhost:8100/console/`。
+
+| 命令 | 运行什么 |
+|---|---|
+| `yunshu serve` | 引擎和主控台（`--no-console` 不启动主控台） |
+| `yunshu console` | 只启动主控台，给已在运行的引擎用 |
+| `yunshu service install` | 两个后台任务，引擎重启时主控台照常运行 |
 
 ## 它做什么
 
-控制台进程（`python/yunshu_console/`）做四件事：
-
-- **提供服务**：在 `/console/` 下提供构建好的控制台与文档（`app.py`）。外壳是公开的，让你可以输入令牌；推理、模型操作、密钥与设置仍保持其正常授权。
-- **代理**引擎 API：方法、请求体、`Authorization` 与 `x-api-key`、SSE 流与 WebSocket 都原样转发，因此浏览器只与一个 origin 通信。引擎无法连接时，代理会立即以 `engine_unreachable` 响应 `502`，而不是一直挂起。
-- **记录**历史（`poller.py`、`store.py`）。每秒读取一次引擎的轻量端点（`/v1/yunshu/status`、通过游标从 `/v1/yunshu/requests/recent?after_seq=` 取得已完成的请求，以及大约每五秒一次的主机遥测），并以 WAL 模式写入 SQLite，每十秒批处理写入一次。
-- **记住中断**。引擎没有响应期间不写入任何行。这段时间就是缺口，会被报告为缺口，绝不插值。事件会记录引擎无法连接与恢复连接（含持续时间）、引擎重启、模型加载或卸载，以及模型加载失败。
-
-它自己从存储中回答 `/v1/yunshu/metrics/history`、`/v1/yunshu/requests/history` 与 `/v1/yunshu/console`，所以引擎停机时历史仍然可用。
-
-## 为什么这样设计
-
-随着被监控对象一起挂掉的监控页面，恰恰在最需要的时候毫无用处。控制台是一个同级进程，从不导入 MLX、mlx-lm 或 mlx-vlm（单元测试会在全新的解释器中断言这一点），所以它能瞬间启动、闲置时占用很小，也不会被引擎崩溃波及。引擎同样不依赖它：控制台挂掉时，引擎不受影响。引擎自己不保留历史，也不为此运行任何东西；每次读取都是引擎在其事件循环上回答的普通 HTTP 请求，与 Web 控制台发出的是同一批。
-
 ```mermaid
 flowchart LR
-    B["浏览器"] --> C["控制台进程 :8100"]
-    C -->|"代理，原样转发"| E["引擎 :8000"]
-    C -->|"1 s 轮询"| E
-    C --> S[("console-history.sqlite")]
-    D["发现 /health 探测"] --> C
-    P["暂停文件"] -.->|"停止轮询与探测"| C
+  B["浏览器"] --> C["主控台 :8100"]
+  C --> E["引擎 :8000"]
+  C --> H["历史文件（SQLite）"]
 ```
 
-## 历史存储
+- **提供**主控台和这些文档。
+- **转发**其他所有请求给引擎，包括流式和 WebSocket。没有引擎时立即返回 `502` `engine_unreachable`。
+- **记录**每秒读一次引擎状态，以及每个完成的请求。
+- **运行主控台的编程代理**，引擎进程不参与。代理在 `YUNSHU_AGENT_ROOTS` 指定目录里的项目中工作。
+- 对本机以外开放时，在第二个端口**提供 HTTPS**，因为其他设备的浏览器只在这种情况下给麦克风。
 
-`store.py` 保存三张表，每一张都由更细的一张通过 SQL `AVG`（峰值用 `MAX`）汇总而来，针对一次刷写所触及的桶，所以重启绝不会丢失或重复计算部分桶：
+主控台进程从不加载 MLX。
 
-| 表 | 分辨率 | 保留期 |
-|---|---|---|
-| `m1` | 1 s | 1 小时 |
-| `m10` | 10 s | 24 小时 |
-| `m60` | 1 分钟 | `YUNSHU_CONSOLE_RETENTION_DAYS`（30） |
+## 记录了什么
 
-请求日志只保留元数据：id、模型、路由、状态、时间戳、token 数、缓存 token、TTFT、解码速度与 finish reason。提示词与输出从不存储；引擎的已完成请求条目不含这些内容，`request_row` 也会丢弃白名单之外的所有内容。文件大小受 `YUNSHU_CONSOLE_DB_MAX_MB`（64）限制：超出时，先删除最旧的请求行，再删除最旧的 1 分钟行。
+历史存放在 `~/.yunshu/console-history.sqlite`。
 
-请求游标是 `(boot_id, seq)`。控制台启动后的第一次读取会取走引擎环形缓冲中的全部内容；之后的读取只取新增的部分；`boot_id` 改变（引擎重启）时序列从头开始。行以 `(t, request_id)` 为键，所以即使重放也不会重复写入。
+- 每秒数值保留一小时，十秒数值保留一天，一分钟数值保留 30 天。
+- 每个完成的请求只存数字和名称：模型、路由、状态、token 数、耗时。不存提示词和回复内容。
+- 没读到数据的时段显示为空缺，不补值。
+- 文件上限 64 MiB，超出时先删最旧的行。
 
-## 引擎自动发现
+`YUNSHU_CONSOLE_HISTORY=0` 完全不记录。
 
-`yunshu console --engine auto`（或 `YUNSHU_CONSOLE_ENGINE=auto`）让一个控制台在引擎于不同端口启动与停止时保持打开（`discovery.py`）。
+当引擎内存每小时增长超过 1 GiB，或一分钟内 20 个以上请求中至少 5% 失败时，主控台会发出警告。
 
-- 每隔 `YUNSHU_CONSOLE_DISCOVER_S`（2 s），每个候选者都会收到一个带短超时的异步 `GET /health`。设置 `YUNSHU_CONSOLE_DISCOVER_PORTS=all` 时，候选者是这台 Mac 上正在监听的 TCP 端口（通过 `lsof`，每 10 s 刷新），减去控制台进程，因为它们会代理 `/health`，看起来会像是其背后的引擎。像 `8000,18990-18999` 这样的明确列表，则恰好探测 `127.0.0.1` 上的这些端口。
-- 只有当 `/health` 的响应像 Yunshu 引擎时，端口才会被采信：`status: "ok"`、一个 `engine` 对象、一个 `server_state` 以及数值的 `uptime_seconds`。响应是其他东西的端口，会在 60 s 后再次询问。
-- 选择具有粘性。被跟随的引擎在健康时保持不变；当它消失（连续两次探测落空）时，控制台会跟随最近启动的存活引擎（uptime 最小）。用户固定的引擎在存活时优先。
-- `/v1/yunshu/console/engines` 列出引擎；`/v1/yunshu/console/engines (POST)` 搭配 `{"url": ...}` 或 `{"port": ...}` 进行固定，`{"url": null}` 取消固定。
-- 历史会为每个请求保存引擎 URL 与启动时间，所以重启会显示为独立的会话，而 `engine_switched` 事件标记一次切换。已经连到旧引擎的流不会被切断。
+## 怎样找到引擎
 
-## 生命周期、重启与 launchd
+随 `yunshu serve` 启动的主控台默认监视那个引擎；单独启动的主控台监视 `http://127.0.0.1:8000`。`--engine auto` 会跟随本机正在运行的引擎。
 
-| 启动方式 | 运行内容 |
+它每 2 秒探测监听中的端口，当前跟随的引擎有响应就继续跟。连续两次无响应，就换到最近启动的那个。可以在主控台固定某个引擎。切换会记录下来，连到旧引擎、尚未结束的事件流会被中止。
+
+## 从主控台重启引擎
+
+部分设置重启后才生效。用 `yunshu service` 运行时，主控台可以重启引擎：先等进行中的请求，再交给 launchd。否则它显示需要执行的命令。
+
+## 谁能使用
+
+在本机使用主控台自己的页面不需要密钥。从其他设备读历史和引擎列表需要管理员凭证，除非引擎本身完全开放。放在代理服务器后面时，编程代理一律要求凭证。
+
+<Callout type="warn" title="对局域网开放">
+让主控台接受本机以外的连接之前，先设置令牌或 API 密钥。
+</Callout>
+
+## 设置
+
+| 设置 | 默认值 |
 |---|---|
-| `yunshu serve -m <model>` | 引擎，加上作为同级的控制台进程（`--no-console` 跳过，`--console-port` 更改端口）。如果该端口上已有控制台在响应，就不再启动。同级进程随引擎退出。 |
-| `yunshu console --engine URL` | 单独的控制台，用来监看别处的引擎（需要时加 `--engine-token`） |
-| `yunshu service install` | 两个 launchd 任务：引擎，以及作为自己的常驻任务的控制台，因此引擎重启期间记录仍会继续。`--no-console` 只安装引擎；`yunshu service logs --console` 显示控制台日志。 |
+| `YUNSHU_CONSOLE` | 开启 |
+| `YUNSHU_CONSOLE_PORT` | 8100 |
+| `YUNSHU_CONSOLE_HOST` | 与引擎相同；单独启动时 127.0.0.1 |
+| `YUNSHU_CONSOLE_ENGINE` | 未设置（`auto` 表示自动跟随） |
+| `YUNSHU_CONSOLE_ENGINE_TOKEN` | 未设置 |
+| `YUNSHU_CONSOLE_RETENTION_DAYS` | 30 |
 
-在服务模式下，引擎以 `--no-console` 启动，因为控制台是它自己的任务。
-
-- **从控制台重启。** 需要重启的设置通过 `PATCH /v1/yunshu/config` 写入；响应会列出 `restart_for`。`POST /v1/yunshu/service/restart` 搭配 `confirm: true`，会在最多 `YUNSHU_DRAIN_TIMEOUT` 秒内排空进行中的请求，然后执行 `launchctl kickstart -k`。在 launchd 之外，它会响应 `409 not_under_launchd` 并附上手动命令；控制台从不拥有引擎进程。这些路由需要 `admin` 权限。
-- **从容应对中断。** 引擎停机期间，UI 显示“引擎重启中”及典型耗时（已记录中断的中位数，即 `/v1/yunshu/console` 中的 `outages`），让过期页面变暗，并在引擎恢复时用已记录的历史补上错过的时段。只有 60 s 没有任何存活引擎才会变成警告。
-- **部署健康。** 记录器还会追踪进程占用量及其 15 到 30 分钟的回归斜率，以及请求错误率。斜率超过每小时 1 GiB，或最近一分钟内 20 次以上完成中至少有 5% 失败，会触发控制台警报与一条警告事件。取消不计入错误率。这是检查内存账本的理由，而不是泄漏诊断。
-
-## 测量暂停
-
-只轮询 A/B 其中一臂的监控会干扰测量。当 `YUNSHU_CONSOLE_PAUSE_FILE` 所指定的文件存在，并包含 `{"pause": true, "until": <epoch or null>, "reason": "..."}` 时，轮询器与发现探测不会向任何引擎发送任何东西（`pause.py`）。该文件在 `until` 之后失效；`until` 为 null 时，则在最后一次写入两小时后失效；文件被移除时，控制台会自行恢复。代理仍会转发你自己发出的请求，状态岛会显示原因。`gpuq` 在运行 quiet 或 speed 任务时会写入该文件。
-
-## 保证
-
-- 控制台从不导入 MLX，也不承担 GPU 工作；引擎崩溃波及不到它。
-- 缺口就报告为缺口，绝不插值；缺失的数据显示为不可用，绝不显示为零。
-- 请求行只带元数据。不记录任何提示词或输出文本。
-- 请求游标在轮询、引擎重启或控制台重启之间，绝不会跳过或重复任何请求。
-
-## 配置项
-
-| 设置 | 默认 | 作用 |
-|---|---|---|
-| `YUNSHU_CONSOLE` | 开启 | `yunshu serve` 同时启动控制台进程 |
-| `YUNSHU_CONSOLE_PORT` | 8100 | 控制台端口 |
-| `YUNSHU_CONSOLE_HOST` | 未设置 | 绑定主机；未设置时，同级进程跟随引擎的主机，独立运行时为 127.0.0.1 |
-| `YUNSHU_CONSOLE_ENGINE` | 未设置 | 要监看的引擎 URL；`auto` 跟随引擎 |
-| `YUNSHU_CONSOLE_ENGINE_TOKEN` | 未设置 | 读取引擎用的 Bearer 令牌；退回使用 `YUNSHU_AUTH_TOKEN` |
-| `YUNSHU_CONSOLE_DISCOVER_PORTS` | `all` | 自动模式下探测的端口 |
-| `YUNSHU_CONSOLE_DISCOVER_S` | 2.0 | 探测之间的秒数 |
-| `YUNSHU_CONSOLE_POLL_S` | 1.0 | 读取引擎之间的秒数 |
-| `YUNSHU_CONSOLE_HISTORY` | 开启 | 记录历史与请求日志 |
-| `YUNSHU_CONSOLE_DB` | `~/.yunshu/console-history.sqlite` | 历史文件 |
-| `YUNSHU_CONSOLE_RETENTION_DAYS` | 30 | 1 分钟行、请求与事件的保留天数 |
-| `YUNSHU_CONSOLE_DB_MAX_MB` | 64 | 大小上限 |
-| `YUNSHU_CONSOLE_PAUSE_FILE` | 未设置 | 测量暂停文件 |
-
-## 限制
-
-- 它是面向单台机器的运维工具。对网络提供服务（`--host 0.0.0.0`）需要设置令牌。
-- 从 UI 重启只有在引擎运行于 `yunshu` launchd 服务下才有效。
-- 历史的分辨率受上述各表限制；超出保留期的请求细节已不存在。
-
-## 如何验证
-
-```bash
-uv run pytest tests/unit/test_console_proxy.py tests/unit/test_console_poller.py \
-  tests/unit/test_console_store.py tests/unit/test_console_discovery.py \
-  tests/unit/test_console_pause.py tests/unit/test_console_endpoints.py -q
-curl -s "$CONSOLE_URL"/v1/yunshu/console | python -m json.tool
-```
-
-不导入 MLX 的规则对应 `tests/unit/test_console_proxy.py` 中的 `test_nothing_in_the_console_process_loads_mlx`。
+代码在 `python/yunshu_console/`。

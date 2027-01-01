@@ -1,326 +1,505 @@
 ---
-title: CLI 参考
-description: 每个 yunshu 命令、子命令和选项，以及全局标志、JSON 模式和退出码。
+title: CLI 命令参考
+description: 所有 yunshu 命令与参数，按照你会用到的顺序排列。
 ---
 
-`yunshu` 命令用来启动和管理服务器，也可以作为运行中服务器的客户端。运行 `yunshu --help` 或 `yunshu <command> --help` 可看到实时的帮助文本；本页列出每个命令的功能和可接受的选项。
+`yunshu` 命令用来启动服务器、下载模型，也能在终端里直接使用运行中的服务器。这一页列出所有命令。在终端运行 `yunshu --help` 或 `yunshu serve --help` 也能查到参数。
 
-## 全局选项
-
-`--url` 与 `--json` 可放在命令行任何位置：`yunshu status --json` 等同 `yunshu --json status`。
-
-| 选项 | 说明 |
-|---|---|
-| `--url`、`-u` | 与服务器通信的命令所用的服务器 URL。默认 `http://localhost:8000`。也会读取环境变量 `YUNSHU_GATEWAY_URL`。 |
-| `--json` | 机器可读的输出。有限执行的命令会在 stdout 打印单个 JSON 结果，进度和表格发送到 stderr。失败时打印 `{"error": "..."}` 并以非零状态码退出。 |
-| `--version`、`-V` | 打印版本后退出。 |
+三个命令就能得到第一个回答。第三个请在另一个终端窗口运行。
 
 ```bash runnable
-yunshu --json model list
-yunshu --url http://localhost:8001 --json complete "Hello"
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu chat
 ```
 
-在 `--json` 模式下，用法错误（未知的选项、缺少参数）也会以 JSON 错误对象输出到 stdout。退出码：2 表示用法错误（未知的选项、不是 http(s) 地址的 `--url`、把目录当作输入文件），1 表示操作失败以及服务器无法连接；无法连接时只输出一条说明原因和处理办法的消息，`--json` 下为 `{"error": "...", "kind": "unreachable", "url": "..."}`。`yunshu doctor` 在任何检查失败时以 1 退出。
+## 安装后第一次启动
 
-当 CLI 自己的环境或配置文件中设置了 `YUNSHU_AUTH_TOKEN` 时，调用服务器的命令会发送 `Authorization: Bearer <token>`。
+### yunshu doctor
 
-## 命令概览
+检查这台 Mac 能不能运行 Yunshu，并针对每个问题告诉你怎么修。只要有一项没通过，退出码就是 1。
 
-| 分组 | 命令 |
+```bash runnable
+yunshu doctor -m mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| 参数 | 作用 |
 |---|---|
-| 开始使用 | `setup`、`doctor`、`pull`、`serve`、`service`、`chat`、`completion` |
-| 服务器与模型 | `model`（别名 `models`）、`config`、`keys`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
-| 评估与诊断 | `statusline`、`eval`、`bench`、`diagnose` |
-| 推理（调用运行中的服务器） | `complete`、`embed`、`tokenize`、`detokenize`、`rerank`、`classify`、`score`、`transcribe`、`speak`、`ocr`、`image`、`image-edit`、`image-variations`、`voices`、`cancel` |
+| `--model`, `-m` | 顺便检查这个模型。默认是 `YUNSHU_MODEL`。 |
+| `--host` | 你打算监听的地址。默认 `127.0.0.1`。 |
+| `--port`, `-p` | 你打算使用的端口。默认 `8000`。 |
+| `--no-metal` | 跳过 GPU 检查。 |
 
-## 开始使用
+### yunshu setup
 
-### `yunshu setup`
+让你挑一个磁盘上的模型，或下载一个，然后打印接下来要运行的 `yunshu serve` 命令。它不会启动服务器。需要在交互式终端运行，没有任何参数。
 
-从本地的完整模型（模型目录和 Hugging Face 缓存）中选一个，或输入要下载的 Hugging Face MLX 仓库，然后打印应该运行的 `yunshu serve` 命令。它不会启动服务器。需要交互式终端；在 `--json` 模式或没有终端时，会以错误退出，并列出找到的模型和下一步。
+```bash runnable
+yunshu setup
+```
 
-### `yunshu doctor`
+### yunshu pull
 
-检查这台 Mac 能否运行 Yunshu，并为每个问题打印修复方式。涵盖的项目参见[安装](/docs/getting-started/install)。
+把 Hugging Face 上的模型下载到模型文件夹。下载前会先检查磁盘空间，以及这台 Mac 放不放得下。Hugging Face 缓存里已经有的模型不会重新下载。`yunshu model pull` 是同一个命令。
 
-| 选项 | 说明 |
+```bash runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| 参数 | 作用 |
 |---|---|
-| `--model`、`-m` | 一并检查此模型（路径或 repo id）。默认为 `YUNSHU_MODEL` 设置。 |
-| `--host` | 你将要服务的主机（用于端口检查）。默认 `127.0.0.1`。 |
-| `--port`、`-p` | 你将要服务的端口。默认 `8000`。 |
-| `--no-metal` | 跳过导入 MLX 和 GPU 探测。 |
+| `--dir`, `-d` | 下载到这个文件夹。 |
+| `--revision`, `-r` | 指定分支、标签或 commit。 |
+| `--force` | 已经有文件或放不下也照样下载。只抓取缺少或有变化的文件。 |
 
-任何检查失败时退出状态为 1。`--json` 返回 `{version, ok, checks}`。
+### yunshu serve
 
-### `yunshu pull REPO_ID`
+启动服务器，同时在端口 8100 启动网页控制台。指定模型名称就只服务那一个。没指定的话，模型文件夹里的模型全部可用，第一次收到请求时才加载。
 
-把 Hugging Face 模型下载到模型目录。也可使用 `yunshu model pull`。
+```bash runnable
+yunshu serve mlx-community/Qwen3.5-9B-MLX-4bit --port 8000
+```
 
-| 选项 | 说明 |
+模型可以直接写在命令后面，也可以用 `--model`。两边都给但不一样时，命令会报错停止。
+
+| 参数 | 作用 |
 |---|---|
-| `--dir`、`-d` | 下载到此目录。 |
-| `--revision`、`-r` | 分支、标签或 commit。 |
-| `--force` | 即使模型已在磁盘上也下载（只获取缺少或已变更的文件）。 |
-
-参见[模型](/docs/getting-started/models)。
-
-### `yunshu serve [MODEL]`
-
-启动推理服务器。模型可以用位置参数或 `--model` 指定；两者给了不同的值会报错。两者都没有时，提供模型目录（`~/.yunshu/models` 或 `YUNSHU_MODELS_DIR`）里的所有模型，每个在第一次请求时加载。若引用匹配模型目录或 Hugging Face 缓存中的模型，会服务该本地副本而不是下载。
-
-| 选项 | 说明 |
-|---|---|
-| `--model`、`-m` | 模型路径或 Hugging Face id（单模型模式）。 |
-| `--models-dir`、`-d` | 要扫描模型的目录（多模型模式）。 |
-| `--host`、`-h` | 绑定地址，默认 `127.0.0.1`。非 loopback 地址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
-| `--port`、`-p` | 绑定的端口。默认 `8000`。 |
-| `--uds` | 改在此 Unix domain socket 上服务而非 TCP；`--host` 和 `--port` 会被忽略。 |
-| `--workers`、`-w` | 只能是 `1`（默认）：每个 worker 都会各自加载一份模型；一个服务器本来就会批处理并发请求。 |
-| `--max-memory` | 模型可用的 GPU 内存上限，例如 `32GB`，或 `disabled`。 |
-| `--auth-token` | 请求必须携带的 bearer token（设置 `YUNSHU_AUTH_TOKEN`）。 |
-| `--mcp-config` | MCP 配置文件的路径。 |
-| `--hf-endpoint` | 自定义的 Hugging Face Hub 端点。 |
-| `--http-proxy`、`--https-proxy`、`--no-proxy` | 下载时使用的代理设置。 |
+| `--model`, `-m` | 模型文件夹或 Hugging Face id。 |
+| `--models-dir`, `-d` | 服务这个文件夹里的所有模型。 |
+| `--host`, `-h` | 监听地址。默认 `127.0.0.1`，只有这台 Mac 能连接。 |
+| `--port`, `-p` | 端口。默认 `8000`。 |
+| `--auth-token` | 每个请求都要带这个令牌。给 `auto` 会生成一个并只显示一次。 |
+| `--allow-unauthenticated` | 允许其他设备不带令牌或密钥就连接。 |
+| `--max-memory` | 模型可用的内存上限，例如 `32GB`，或 `disabled`。 |
+| `--config`, `-c` | 从这个 TOML 文件读取设置。 |
+| `--set KEY=VALUE` | 本次运行应用任一[设置](/docs/guides/configuration)。可重复使用。 |
+| `--no-console` | 不启动网页控制台。 |
+| `--console-port` | 网页控制台的端口。默认 `8100`。 |
+| `--uds` | 改用 Unix socket 文件，不开端口。 |
 | `--log-level` | `trace`、`debug`、`info`、`warning` 或 `error`。默认 `info`。 |
-| `--startup-timeout` | 等待模型加载的最长秒数。 |
-| `--slow-request-threshold` | 请求超过此秒数时记录警告。 |
-| `--drain-timeout` | 关闭时让进行中请求完成的秒数。 |
-| `--keep-alive-timeout` | 空闲连接保持打开的秒数（0 表示禁用）。 |
-| `--max-request-size` | 请求体大小上限（字节）。 |
-| `--server-header` | 在响应中发送 `Server: Yunshu`。 |
-| `--reload` | 开发用的自动重新加载。 |
-| `--no-console` | 不在引擎旁边启动控制台进程。 |
-| `--console-port` | 控制台进程的端口。默认 `8100`（`YUNSHU_CONSOLE_PORT`）。 |
-| `--config`、`-c` | 含 `YUNSHU_*` 设置的 TOML 文件。 |
-| `--set KEY=VALUE` | 覆盖任一设置；`YUNSHU_` 前缀可省略，可重复使用。未知的名称会报错并列出最接近的名称。 |
+| `--observe` | 记录调试用的详细数据，包括生成的 token。 |
+| `--mcp-config` | 列出 MCP 工具服务器的配置文件。 |
+| `--hf-endpoint` | 改用其他 Hugging Face 地址或镜像站。 |
+| `--http-proxy`, `--https-proxy` | 下载用的代理服务器。 |
+| `--no-proxy` | 不走代理的主机，用逗号分隔。 |
+| `--startup-timeout` | 等待模型加载的秒数上限。 |
+| `--slow-request-threshold` | 请求超过这个秒数就记录一条警告。 |
+| `--drain-timeout` | 关闭时留给进行中请求的秒数。 |
+| `--keep-alive-timeout` | 空闲连接保留的秒数。`0` 表示停用。 |
+| `--max-request-size` | 请求内容的大小上限（字节）。默认 32 MiB。 |
+| `--server-header` | 响应加上 `Server: Yunshu` 标头。 |
+| `--workers`, `-w` | 只接受 `1`。一个服务器本来就能同时处理多个请求。 |
+| `--reload` | 代码变化时自动重启，开发用。 |
 
-标志和 `--set` 的优先级最高，高于环境变量和配置文件。加载之前，`serve` 会确认地址可以绑定，并运行与 `doctor` 相同的模型检查；无法加载的模型仍会让服务器启动，由 `GET /health/ready` 报告原因。使用 `--json` 时会先打印 `starting` 事件，之后进程持续运行；就绪状态请看 `GET /health/ready`，而不是这个事件。所有设置参见[配置](/docs/guides/configuration)。
+<Callout type="warn">
+没有令牌或 API 密钥时，服务器拒绝让其他设备连接。加上 `--allow-unauthenticated` 可以强制开放，但这样任何能连到这个端口的人都能使用你的模型。
+</Callout>
 
-### `yunshu console`
+### yunshu chat
 
-单独运行控制台进程：网页控制台与文档、转发引擎 API 的反向代理，以及记录下来的历史。它不加载 MLX。`yunshu serve` 会在引擎旁边启动一个；要监看另一台机器上的引擎，或想手动让它持续运行时，就用这个命令。
-
-| 选项 | 说明 |
-|---|---|
-| `--engine`、`-e` | 要监看并转发的引擎地址。默认 `http://127.0.0.1:8000`（`YUNSHU_CONSOLE_ENGINE`）。 |
-| `--host`、`-h` | 绑定地址，默认 `127.0.0.1`。非 loopback 地址没有凭证时拒绝启动；`--allow-unauthenticated` 可明确开放。 |
-| `--port`、`-p` | 绑定端口。默认 `8100`。 |
-| `--engine-token` | 读取引擎所用的 Bearer 令牌（`YUNSHU_CONSOLE_ENGINE_TOKEN`，否则 `YUNSHU_AUTH_TOKEN`）。 |
-| `--config`、`-c` | `YUNSHU_*` 设置的 TOML 文件。 |
-| `--no-history` | 不记录指标历史与请求记录。 |
-
-### `yunshu service`
-
-通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与控制台进程（引擎重启时控制台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
-
-`restart` 会同时重启引擎与控制台（`--engine-only` 保留控制台运行）。
-
-`yunshu service logs` 支持 `--follow`/`-f` 与 `--lines`/`-n`（默认 50）。`yunshu service install` 支持 `--no-start`（写入 agent 但不启动）；`--instance` 与 `--state-dir`（必须一起使用）会运行隔离的开发用 launchd label（`dev-*`）。`yunshu console --static-dir DIR` 从目录提供 console 构建（开发与测试用）。
-
-### `yunshu chat`
-
-与运行中服务器的交互式终端对话。不支持 `--json`。
-
-| 选项 | 说明 |
-|---|---|
-| `--model`、`-m` | 模型名称。默认为服务器列出的第一个模型，优先选择已知的对话模型系列。 |
-| `--url`、`-u` | 服务器 URL。默认 `http://localhost:8000`。 |
-| `--system`、`-s` | 系统提示词。 |
-| `--temperature`、`-t` | 采样温度。默认 `0.7`。 |
-| `--max-tokens` | 最大输出 token 数。默认 `2048`。 |
-| `--thinking` | 启用思考模式。 |
-| `--no-stream` | 禁用流式输出。 |
-
-对话中可用：`/clear`、`/thinking`、`/model <name>`、`/help`、`/quit`（也可用 `/exit`、`/q`）。
-
-### `yunshu completion SHELL`
-
-打印 `zsh`、`bash` 或 `fish` 的 shell 自动补全脚本。它不会修改你的 shell 文件。
+在终端里和运行中的服务器对话。如果用管道把文字传进去，会回答一次就结束。
 
 ```bash runnable
-mkdir -p ~/.zfunc
-yunshu completion zsh > ~/.zfunc/_yunshu     # 在 compinit 之前把 ~/.zfunc 加入 fpath
-yunshu completion bash > ~/.yunshu-completion.bash
-yunshu completion fish > ~/.config/fish/completions/yunshu.fish
+yunshu chat -m mlx-community/Qwen3.5-9B-MLX-4bit -s "Answer briefly."
 ```
 
-## 服务器与模型
-
-### `yunshu model`（别名 `models`）
-
-| 子命令 | 用途 |
+| 参数 | 作用 |
 |---|---|
-| `list` | 列出磁盘上的模型，或以 `--url` 列出服务器上的模型。选项：`--dir`/`-d`、`--hf-cache`/`--no-hf-cache`、`--url`/`-u`。 |
-| `pull REPO_ID` | 与 `yunshu pull` 相同。 |
-| `info MODEL`（别名 `show`） | 显示模型名称或路径的类型、大小、文件数量和 `config.json` 主要字段。 |
-| `rm MODEL` | 按完整名称删除已下载的模型。`--yes`/`-y` 跳过确认（配合 `--json` 时必须使用）。 |
-| `load MODEL` | 在运行中的服务器加载模型（`POST /v1/models/load`）。 |
-| `unload MODEL` | 从运行中的服务器卸载模型（`POST /v1/models/unload/{model_id}`）。 |
-| `benchmark MODEL` | 在本地进程内运行生成性能测试（以 mlx-lm 加载模型，因此适用于文本模型；会使用 GPU）。选项：`--prompt-tokens`（128）、`--max-tokens`（256）、`--runs`/`-n`（3）、`--warmup`（1）。 |
+| `--model`, `-m` | 要对话的模型。默认挑服务器现有的。 |
+| `--url`, `-u` | 服务器地址。 |
+| `--system`, `-s` | 系统提示词，也就是整段对话都适用的指示。 |
+| `--temperature`, `-t` | 回答的变化程度。默认 `0.7`。 |
+| `--max-tokens` | 每次回答的 token 上限。默认 `2048`。 |
+| `--thinking` | 让模型先思考再回答。 |
+| `--no-stream` | 回答完整生成后才显示。 |
 
-`load` 和 `unload` 接受 `--url`/`-u`。
+按 Enter 发送。按 Esc 再按 Enter，或按 Ctrl-J 可以换行。Ctrl-C 会中断当前的回答。对话中可以用这些命令：
 
-### `yunshu keys`
-
-在这台 Mac 的终端管理 API 密钥：密钥丢失时的恢复方式。它写入服务器使用的同一个密钥文件、使用同一把锁，运行中的服务器一秒内就会读到变更。
-
-| 子命令 | 用途 |
+| 命令 | 作用 |
 |---|---|
-| `list` | 每个密钥的 id、名称与权限，不显示密钥内容。 |
-| `create NAME [--scope infer\|admin] [--background] [--copy]` | 创建新密钥，密钥只显示一次。`--copy` 放到剪贴板；`--background` 让它的请求给其他请求让路。 |
-| `revoke ID或名称` | 删除密钥。 |
+| `/help` | 显示命令列表。 |
+| `/model [name]` | 列出模型或切换模型。 |
+| `/system [text]` | 查看或设置系统提示词。 |
+| `/clear` | 清除对话。 |
+| `/retry` | 重新生成上一个回答。 |
+| `/undo` | 删掉最后一组问答。 |
+| `/image <path>` | 在下一条消息附上图片。 |
+| `/thinking` | 开关思考模式。 |
+| `/reasoning` | 切换完整显示或单行摘要思考内容。 |
+| `/set temperature <n>` | 调整 temperature。`/set max_tokens <n>` 调整长度上限。 |
+| `/tools <file.json>` | 把 OpenAI 格式的工具提供给模型。`/tools off` 停用。 |
+| `/result <text>` | 回复模型的工具调用。 |
+| `/save [file]` | 保存对话。 |
+| `/load <file>` | 打开已保存的对话。 |
+| `/stats` | 查看上一个回答与本次对话的速度。 |
+| `/exit`, `/quit`, `/q` | 退出。Ctrl-D 也可以。 |
 
-有了 admin 密钥之后，通过 HTTP 修改密钥、设置、CORS 与模型注册都需要带上它，本机也一样。
+## 让它常驻运行
 
-### `yunshu config`
+### yunshu service
 
-显示每个稳定设置的有效值和来源（`cli`、`env`、`file` 或 `default`），以及警告和网络搜索提供方的健康状态。
+让 Yunshu 在后台运行，并在登录时自动启动。它会创建哪些文件，请看[服务](/docs/getting-started/service)。
 
-| 选项 | 说明 |
+```bash runnable
+yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu service status
+yunshu service logs --follow
+```
+
+| 命令 | 作用 |
 |---|---|
-| `--all`、`-a` | 包含实验性和内部设置。 |
-| `--json` | 打印 JSON。 |
-| `--config`、`-c` | 一并读取此 TOML 文件。 |
+| `install` | 安装并启动服务。 |
+| `uninstall` | 停止并移除。模型和日志保留。 |
+| `start`, `stop` | 立即启动，或停到下次登录为止。 |
+| `restart` | 重新启动。`--engine-only` 让网页控制台继续运行。 |
+| `status` | 查看是否已安装、运行中、是否正常。 |
+| `logs` | 查看日志。`--lines`、`-n`（默认 `50`），`--follow`、`-f`，`--console` 看控制台的日志。 |
+| `rotate-logs` | 立即归档当前日志。 |
 
-子命令：
+`yunshu service install` 的参数：
 
-| 子命令 | 用途 |
+| 参数 | 作用 |
 |---|---|
-| `config set KEY VALUE` | 把设置存入 `~/.yunshu/config.toml`（或以 `--config`/`-c` 指定的文件）。键名可省略 `YUNSHU_`；值会经过验证。路径类设置以绝对路径保存。 |
-| `config unset KEY` | 从文件中移除设置。 |
-| `config path` | 打印用户配置文件的位置。 |
+| `--model`, `-m` | 要服务的模型。默认是模型文件夹里全部。 |
+| `--models-dir`, `-d` | 服务这个文件夹里的所有模型。 |
+| `--host` | 监听地址。默认 `127.0.0.1`。 |
+| `--port`, `-p` | 端口。默认 `8000`。 |
+| `--config`, `-c` | 服务读取的配置文件。 |
+| `--set KEY=VALUE` | 固定给服务使用的设置。可重复。不接受密钥与令牌。 |
+| `--dry-run` | 只显示会安装什么，不做任何更改。 |
+| `--no-start` | 安装但不启动。 |
+| `--force` | 覆盖已安装的服务。 |
+| `--no-console` | 只装服务器，不装网页控制台。 |
+| `--console-port` | 网页控制台的端口。默认 `8100`。 |
+| `--allow-unauthenticated` | 允许其他设备不带令牌或密钥就连接。 |
+| `--wait` | 等待服务器响应的秒数。默认 `60`。 |
 
-### `yunshu status`
+开发时可以用 `--instance dev-name` 和 `--state-dir DIR` 另外运行一份独立的服务。两个要一起给，并且放在子命令前面。
 
-显示服务器是否应答且未暂停、GPU 内存、进行中的请求和模型。选项：`--url`/`-u`。服务器拒绝密钥时会说明，无法连接时以错误退出。
+### yunshu console
 
-### `yunshu top`
+只启动网页控制台。用来查看另一台机器上的服务器。`yunshu serve` 本来就会帮你开一个。
 
-实时终端仪表板（基于 rich，无额外依赖）：MLX 内存与各占用者（权重、草稿模型、APC 内存、MLX 缓存、APC 磁盘层、准入判定、空闲释放）、引擎解码 tokens/s 与走势、TTFT p50/p95、已加载模型、所有进行中的请求（阶段、提示/缓存/已生成 token、tokens/s、TTFT、时长）、APC 命中率、推测解码接受率与近期错误。`YUNSHU_DEBUG_ROUTES=1` 时另读 `/debug/spec-decode` 与 `/debug/kv-cache`（草稿类型、APC 查询命中率）。服务器未公开的字段（请求的客户端、层类型）显示 `-`。适配 80 列；`--ascii` 与 `--no-color`（或 `NO_COLOR`）可去除方块字符与颜色。
+```bash runnable
+yunshu console --engine http://127.0.0.1:8000 --port 8100
+```
 
-按键：`q` 退出、`s` 切换排序列、`r` 反向、`/` 过滤、`p` 暂停、`j`/`k` 或方向键选择请求、`enter` 看详情、`e` 错误面板、`?` 帮助。
-
-选项：`--url`/`-u`、`--once`（打印一帧后退出；输出不是终端时也如此）、`--interval`（秒，默认 `2.0`，最小 `0.5`）、`--sort`、`--ascii`、`--no-color`。配合 `--json` 返回一次快照。服务器无法连接时两者都以代码 2 退出。
-
-### `yunshu launch [TOOL]`
-
-为外部的编程工具配置好你的服务器并启动它。`TOOL` 可为 `claude`、`codex`、`opencode`、`pi`，或 `list`（默认），后者显示这些工具及其是否已安装。
-
-| 选项 | 说明 |
+| 参数 | 作用 |
 |---|---|
-| `--model`、`-m` | 要使用的模型。默认为已加载的对话模型，否则为列表中的对话模型。 |
-| `--url`、`-u` | 服务器 URL，原样交给工具（`https`、代理路径、IPv6）。其中带 `user:password@` 会被拒绝。 |
-| `--api-key`、`-k` | 交给工具的 API 密钥。默认为 `YUNSHU_API_KEY`，其次仅对本机的服务器使用 `YUNSHU_AUTH_TOKEN`。 |
-| `--effort` | Claude Code 的推理强度（`low`、`medium`、`high` 等）。 |
-| `--statusline` / `--no-statusline` | Claude Code：在状态栏显示实时引擎状态（默认开启），除非你已有自己的状态栏。 |
-| `--dry-run` | 只打印配置，不写入也不启动工具。 |
+| `--engine`, `-e` | 要查看的服务器。默认 `http://127.0.0.1:8000`。 |
+| `--host`, `-h` | 监听地址。默认 `127.0.0.1`。 |
+| `--port`, `-p` | 端口。默认 `8100`。 |
+| `--https-port` | HTTPS 端口，其他设备要用麦克风和摄像头需要它。开放给其他设备时默认是下一个端口。`0` 表示停用。 |
+| `--engine-token` | 控制台读取服务器用的令牌。 |
+| `--config`, `-c` | 配置文件。 |
+| `--no-history` | 不记录图表历史与请求日志。 |
+| `--log-level` | 控制台日志的详细程度。默认 `info`。 |
+| `--static-dir` | 改用另一份网页构建结果，开发用。 |
 
-### `yunshu mcp`
+## 管理模型
 
-引擎连接的远程和本地工具服务器。见[远程 MCP 服务器](/docs/guides/remote-mcp)。
+### yunshu model
 
-| 子命令 | 用途 |
+```bash runnable
+yunshu model list
+yunshu model starters
+yunshu model info mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model load mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model unload mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model benchmark mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu model rm mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| 命令 | 作用 |
 |---|---|
-| `add NAME URL` | 添加服务器。选项：`--transport`、`--scopes`、`--client-id`、`--issuer`、`--config`。 |
-| `login NAME` | 在浏览器里登录；`--link` 只显示链接，`--finish` 接收粘贴的地址。 |
-| `list`、`status [NAME]` | 列出配置，以及各服务器的响应。 |
-| `logout NAME`、`remove NAME` | 忘记登录，或删除服务器。 |
+| `list` | 磁盘上的模型。加 `--url` 则列出服务器提供的模型。另有 `--dir`、`-d` 和 `--no-hf-cache`。 |
+| `starters` | 实测过的入门模型，以及哪些这台 Mac 放得下。 |
+| `info`, `show` | 单个模型的类型、大小与配置。 |
+| `pull` | 同 `yunshu pull`。 |
+| `load` | 让运行中的服务器加载模型。 |
+| `unload` | 卸载模型，释放内存。 |
+| `benchmark` | 通过运行中的服务器测量模型速度。 |
+| `rm` | 删除下载的模型。`--yes`、`-y` 跳过确认。 |
 
-### `yunshu cache`
+`rm` 要输入 `list` 显示的完整名称，而且只删模型文件夹里的东西。`load`、`unload`、`benchmark` 支持 `--url`、`-u`。`benchmark` 另有 `--prompt-tokens`（默认 `128`）、`--max-tokens`（`256`）、`--runs`、`-n`（`3`）与 `--warmup`（`1`）。
 
-查看并清理 SSD 前缀缓存（仅限已启用的缓存）。
+### yunshu prepare
 
-| 子命令 | 用途 |
+只针对 Qwen3.8-Flash-Next：把模型里的一张大表重新排列一次，启动后的第一个回答会更快出现。会先检查磁盘空间。`--remove` 删掉这份副本。其他模型会报错。
+
+```bash runnable
+yunshu prepare Jundot/Qwen3.8-Flash-Next-oQ2.5e
+```
+
+### yunshu install
+
+安装 `imagegen` 附加组件之后，用它补上图像生成库。目前只能安装 `imagegen`，没有参数。
+
+```bash runnable
+yunshu install imagegen
+```
+
+## 连接其他程序与工具
+
+### yunshu keys
+
+在运行服务器的这台 Mac 上管理 API 密钥。密钥丢失时也是靠它重新获得访问权。运行中的服务器一秒内就会应用更改。
+
+```bash runnable
+yunshu keys create laptop --copy
+yunshu keys list
+yunshu keys revoke laptop
+```
+
+| 命令 | 作用 |
 |---|---|
-| `status` | 每个缓存的大小、上限和问题。不做任何更改。 |
-| `gc` | 找出被截断、损坏和旧格式的条目、孤立的临时文件、过期的命名空间，以及超过容量上限的条目。除非加上 `--apply`，否则只报告。 |
+| `list` | 列出每个密钥的 id、名称与权限。不显示密钥本身。 |
+| `create NAME` | 创建密钥，内容只显示一次。 |
+| `revoke ID_OR_NAME` | 删除密钥。 |
 
-## 评估与诊断
+`create` 有三个参数：
 
-### `yunshu diagnose`
-
-| 子命令 | 用途 |
+| 参数 | 作用 |
 |---|---|
-| `gpu` | 本机 GPU 的矩阵乘法速度（在本地运行 MLX）。服务器的内存请用 `yunshu bench memory`。 |
-| `server` | 检查运行中服务器的健康状态和统计。选项：`--url`/`-u`。 |
-| `bundle` | 写出本地诊断文件：版本、平台、软件包版本、已屏蔽机密的设置、doctor 检查结果、SSD 缓存状态，以及服务日志中最近的错误行。不含提示词、补全内容和模型权重，也不会上传。选项：`--output`/`-o`（默认 `./yunshu-diagnostics-<time>.json`）、`--host`、`--port`/`-p`。 |
+| `--scope` | `infer`（默认）只能使用模型。`admin` 还能管理服务器。 |
+| `--background` | 用这个密钥的请求会让交互请求先运行。适合批量任务。 |
+| `--copy` | 同时复制到剪贴板。 |
 
-### `yunshu eval BENCHMARK`
+### yunshu launch
 
-用内置题目对运行中的服务器做冒烟检查：每组 5 到 20 题，只够看出模型能否作答，不能测准确率，所以结果只给答对数 / 总数。`BENCHMARK` 可为 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval`，`all` 表示全部运行，`list`（默认）则列出可用项目。
+帮你把编程工具接到你的服务器并启动。`TOOL` 可以是 `claude`、`codex`、`opencode` 或 `pi`。不指定就列出哪些已安装。
 
-| 选项 | 说明 |
+```bash runnable
+yunshu launch claude --model mlx-community/Qwen3.5-9B-MLX-4bit
+```
+
+| 参数 | 作用 |
 |---|---|
-| `--url`、`-u` | 服务器 URL。 |
-| `--model`、`-m` | 要评估的模型。 |
-| `--sample`、`-n` | 每组题数（0 表示全部内置题目）。 |
+| `--model`, `-m` | 工具要使用的模型。 |
+| `--url`, `-u` | 服务器地址。 |
+| `--api-key`, `-k` | 交给工具使用的密钥。 |
+| `--effort` | Claude Code 的思考强度，例如 `low`、`high`。 |
+| `--statusline` / `--no-statusline` | 在 Claude Code 的状态栏显示服务器动态。默认开启。 |
+| `--dry-run` | 只打印配置内容，不启动工具。 |
 
-### `yunshu bench`
+### yunshu statusline
 
-| 子命令 | 用途 |
+打印一行服务器当前的状况，供编程工具的状态栏使用。支持 `--url`、`-u` 和 `--api-key`、`-k`。
+
+```bash runnable
+yunshu statusline
+```
+
+### yunshu mcp
+
+管理[远程 MCP 服务器](/docs/guides/remote-mcp)，让模型多一些可用的工具。
+
+```bash runnable
+yunshu mcp add docs https://mcp.example.com/mcp
+yunshu mcp login docs
+yunshu mcp status docs
+```
+
+| 命令 | 作用 |
 |---|---|
-| `roofline` | 在本地 GPU 上测量矩阵乘法 roofline。选项：`--min`（64）、`--max`（8192）、`--dtype`（`float16`）、`--steps`（8）。 |
-| `memory` | 运行中服务器的内存：统一内存、MLX active / peak / cache、进程占用。选项：`--url`/`-u`。 |
-| `latency` | 对运行中服务器测量延迟：先发一个不计时的预热请求，每次使用新的提示，使前缀缓存无法代答。选项：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
-| `throughput` | 对运行中服务器测量吞吐量。选项：`--url`/`-u`、`--model`/`-m`、`--concurrency`/`-c`（4）、`--requests`/`-n`（20）、`--max-tokens`（128）。 |
+| `add NAME URL` | 添加服务器。支持 `--transport`（`streamable_http` 或 `sse`）、`--scopes`、`--client-id`、`--issuer`。 |
+| `login NAME` | 登录。支持 `--scopes`、`--no-browser`、`--link`、`--finish`。 |
+| `list` | 列出已配置的服务器，不连接。 |
+| `status [NAME]` | 实际连接并列出各服务器的工具。 |
+| `logout NAME` | 登出。 |
+| `remove NAME` | 删除服务器与登录信息。 |
 
-`roofline` 在本机运行 MLX 并使用 GPU；服务器正忙于实际工作时不要运行。
+每个 `mcp` 命令都能用 `--config` 指定 `~/.yunshu/mcp.json` 以外的文件。机器上没有浏览器时，先运行 `login --link`，在别的设备打开链接，再运行 `login --finish` 并粘贴浏览器最后停留的网址。
 
-### `yunshu statusline`
+## 修改设置
 
-为编程智能体的状态栏打印单行引擎状态：进行中请求的 prefill 进度、解码速度和前缀缓存命中，数据来自 `GET /v1/yunshu/status`。以管道输入时，会从 stdin 读取 Claude Code 的 session JSON。服务器无法连接时会打印简短标记而不是失败。选项：`--url`/`-u`、`--api-key`/`-k`（或 `YUNSHU_API_KEY`）。
+### yunshu config
 
-## 准备与调优
+列出每项设置、当前的值和来源。`set` 把值存进 `~/.yunshu/config.toml`，`unset` 移除。要确保更改生效，请重新启动服务器。
 
-`yunshu prepare <model>` 一次性重新打包 Qwen3.8-Flash-Next 模型的 n-gram（PLE）表，让冷启动的第一个 token 更快；它会检查剩余磁盘、显示进度、跳过已准备好的模型，之后服务器自动使用该重新打包的内容。`--remove` 可再删除。没有该表的模型以退出码 1 结束。
+```bash runnable
+yunshu config
+yunshu config set models_dir ~/models
+yunshu config unset models_dir
+yunshu config path
+```
 
-`yunshu tune spec <model>` 在单个与多个并发 row 上测量关闭推测、检查点的 MTP head 与相符的 DFlash2 草稿模型（`--rows`、`--tokens`、`--prompts FILE`），并显示哪个最快。`--drafters` 与 `--targets` 也会比较草稿模型精度与磁盘上其他量化，`--list` 只列出模式，`--write` 把胜者存为用户配置文件中的 `YUNSHU_DRAFT` / `YUNSHU_DRAFT_BITS`。
+| 参数 | 作用 |
+|---|---|
+| `--all`, `-a` | 包含实验性与内部设置。 |
+| `--json` | 以 JSON 输出。 |
+| `--config`, `-c` | 一并读取这个文件。搭配 `set`、`unset` 时改写这个文件。 |
 
-## 本机请求与连接错误
+## 查看服务器状态
 
-CLI 对回环地址（`127.0.0.0/8`、`::1`、`localhost`）的请求不会经过环境中的 `HTTP_PROXY` / `ALL_PROXY`；其他主机保持 httpx 默认。当该 URL 没有任何程序在监听时，面向服务器的命令（`status`、`top`、`chat`、推理命令、`launch`、`diagnose server`）以退出码 1 结束，输出一条说明失败原因与处理方式的信息，`--json` 下则是 `kind: "unreachable"`。
+### yunshu status
 
-## 推理命令
+显示服务器是否有响应、内存占用、排队中的请求和模型。支持 `--url`、`-u`。
 
-这些命令向运行中的服务器发送单个请求（`--url`/`-u`，默认 `http://localhost:8000`）。它们是非交互式的，可配合 `--json`。不指定 `--model`/`-m` 时使用服务器上适合该任务的模型，优先已加载的。
+```bash runnable
+yunshu status
+```
 
-| 命令 | 请求 | 备注 |
-|---|---|---|
-| `complete PROMPT` | `POST /v1/chat/completions` | 选项：`--max-tokens`（256）、`--temperature`/`-t`（0.7）、`--system`/`-s`。 |
-| `embed TEXT` | `POST /v1/embeddings` | 打印维度和前几个值；`--json` 返回完整向量。 |
-| `tokenize TEXT` | `POST /v1/tokenize` | 打印 token 数；`--ids` 返回 token id。 |
-| `detokenize TOKEN...` | `POST /v1/detokenize` | 把 token id 转回文本。 |
-| `rerank QUERY DOC...` | `POST /v1/rerank` | `--top-n` 限制结果数量（0 表示全部）。 |
-| `classify TEXT LABEL...` | `POST /v1/classify` | 针对给定标签的零样本分类。 |
-| `score TEXT1 TEXT2` | `POST /v1/score` | `--type` 为 `cosine`（默认）、`dot` 或 `euclidean`。 |
-| `transcribe FILE` | `POST /v1/audio/transcriptions` | `--language`/`-l`；`--translate` 改用 `POST /v1/audio/translations`。 |
-| `speak TEXT` | `POST /v1/audio/speech` | 必须指定 `--out`/`-o`（.wav 或 .mp3）；`--voice`（默认由服务器决定）。 |
-| `voices` | `GET /v1/audio/voices` | 列出 `speak` 可用的声音。 |
-| `ocr FILE` | `POST /v1/ocr` | 从图片文件提取文本。 |
-| `image PROMPT` | `POST /v1/images/generations` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--size`（`1024x1024`）、`--steps`（4）。 |
-| `image-edit FILE PROMPT` | `POST /v1/images/edits` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--steps`、`--strength`（0.8）。 |
-| `image-variations FILE` | `POST /v1/images/variations` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--steps`。 |
-| `cancel [REQUEST_ID]` | `POST /v1/cancel` | 取消单个生成，或以 `--all` 取消全部。 |
+### yunshu top
+
+实时显示内存、速度、模型与每个请求。按键：`q` 退出、`s` 换排序、`r` 反向、`/` 筛选、`p` 暂停、`j` 和 `k` 或方向键选择、Enter 看详情、`e` 看错误、`?` 帮助。
+
+```bash runnable
+yunshu top --interval 1
+```
+
+| 参数 | 作用 |
+|---|---|
+| `--url`, `-u` | 服务器地址。 |
+| `--once` | 打印一次当前状态就结束。 |
+| `--interval` | 更新间隔秒数。默认 `2.0`，最小 `0.5`。 |
+| `--sort` | `age`、`tok/s`、`prompt`、`gen`、`ttft`、`model` 或 `stage`。 |
+| `--ascii` | 只用普通字符绘制。 |
+| `--no-color` | 不使用颜色。 |
+
+### yunshu cache
+
+Yunshu 可以把模型读过的内容保留在磁盘上。`status` 显示占用多少空间。`gc` 找出损坏和过期的条目，加上 `--apply` 才会删除。
+
+```bash runnable
+yunshu cache status
+yunshu cache gc --apply
+```
+
+### yunshu diagnose
+
+出问题时用来收集信息。
+
+```bash runnable
+yunshu diagnose server
+yunshu diagnose gpu
+yunshu diagnose bundle --out report.json
+```
+
+| 命令 | 作用 |
+|---|---|
+| `server` | 检查运行中的服务器。支持 `--url`、`-u`。 |
+| `gpu` | 简短的 GPU 速度测试。 |
+| `bundle` | 生成反馈问题用的文件。支持 `--out`、`-o`、`--host`、`--port`、`-p`。 |
+| `system` | 同 `yunshu doctor`。 |
+
+报告文件包含版本、已移除机密的设置、检查结果和近期错误。不含提示词与回答，也不会上传。
+
+## 发送单个请求
+
+这些命令向运行中的服务器发一个请求并打印结果，模型必须支持该项任务。没给 `--model`、`-m` 时会挑服务器上合适的模型，已加载的优先。全部支持 `--url`、`-u`。
 
 ```bash runnable
 yunshu complete "Explain unified memory in one sentence." --max-tokens 80
+yunshu embed "hello world"
 yunshu tokenize "hello world" --ids
+yunshu detokenize 9906 1917
 yunshu rerank "apple pie recipe" "How to bake a pie" "Stock prices today"
+yunshu classify "I love this" positive negative
+yunshu score "a cat" "a kitten"
+yunshu transcribe meeting.wav
 yunshu speak "Hello from Yunshu" --out hello.wav
+yunshu voices
+yunshu ocr receipt.png
+yunshu image "a lighthouse at dawn" --out lighthouse.png
+yunshu image-edit lighthouse.png "make it night" --out night.png
+yunshu image-variations lighthouse.png --out variation.png
+yunshu cancel --all
 ```
 
-请求能否成功取决于已加载的模型和已安装的额外依赖；参见[模型支持](/docs/guides/model-support)。
+| 命令 | 作用 |
+|---|---|
+| `complete` | 问一个问题。`--max-tokens`（`256`）、`--temperature`、`-t`（`0.7`）、`--system`、`-s`。 |
+| `embed` | 把文字转成向量，也就是一串数字。 |
+| `tokenize` | 计算 token 数。`--ids` 打印编号。 |
+| `detokenize` | 把 token 编号转回文字。 |
+| `rerank` | 按相关程度排序文档。`--top-n` 只保留前几名。 |
+| `classify` | 从标签中挑最符合的。 |
+| `score` | 比较两段文字。`--type` 可用 `cosine`、`dot`、`euclidean`。 |
+| `transcribe` | 语音转文字。`--language`、`-l`。`--translate` 输出英文。 |
+| `speak` | 文字转语音。必须给 `--out`、`-o`。可用 `--voice`。 |
+| `voices` | 列出可用声音。 |
+| `ocr` | 读出图片里的文字。 |
+| `image` | 生成图片。必须给 `--out`、`-o`。`--size`（`1024x1024`）、`--steps`（`4`）。 |
+| `image-edit` | 修改图片。必须给 `--out`、`-o`。`--steps`、`--strength`（`0.8`）。 |
+| `image-variations` | 生成变体。必须给 `--out`、`-o`。`--steps`。 |
+| `cancel` | 按 id 中止一个请求，或用 `--all` 全部中止。 |
 
-M5 等级的 Mac 需要 macOS 26.2 以上才能使用 NAX。`yunshu doctor` 会回报 NAX 不可用的情况；其他核心仍可执行模型。
+## 测速与检查回答
 
-## 入门模型与磁盘空间
+### yunshu bench
 
-`yunshu model starters` 列出通过真实服务器测试的检查点，标示哪些适合这台 Mac 并推荐一个。`yunshu pull` 下载前检查所需空间与可用空间保留量（`YUNSHU_CACHE_RESERVE_GB`、`YUNSHU_CACHE_RESERVE_PCT`）。用 `yunshu config set models_dir ~/models` 更改目的地。
+```bash runnable
+yunshu bench latency -n 5
+yunshu bench throughput -c 8
+yunshu bench memory
+yunshu bench roofline
+```
 
-## 相关页面
+| 命令 | 作用 |
+|---|---|
+| `latency` | 测单个请求的时间。`--prompt`（`32`）、`--max-tokens`（`64`）、`--requests`、`-n`（`10`）。 |
+| `throughput` | 同时发多个请求。`--concurrency`、`-c`（`4`）、`--requests`、`-n`（`20`）、`--max-tokens`（`128`）。 |
+| `memory` | 显示服务器的内存占用。 |
+| `roofline` | 不同规模下的 GPU 速度。`--min`、`--max`、`--dtype`、`--steps`。 |
+
+`latency`、`throughput`、`memory` 支持 `--url`、`-u`，前两个另支持 `--model`、`-m`。`roofline` 直接使用这台 Mac 的 GPU，服务器忙碌时不要运行。
+
+### yunshu eval
+
+问运行中的服务器几道内置题目并统计答对数。每组只有 5 到 20 题，只能确认模型能正常回答，不能代表好坏。可选 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval` 或 `all`，不指定就列出清单。支持 `--url`、`-u`、`--model`、`-m` 与 `--sample`、`-n`。
+
+```bash runnable
+yunshu eval gsm8k --sample 5
+```
+
+### yunshu tune spec
+
+模型可以先猜后面几个 token 再验证，从而加快速度，这叫推测解码。这个命令会测量你的模型可用的几种方式，告诉你哪个最快。它会加载模型，请先腾出内存。
+
+```bash runnable
+yunshu tune spec mlx-community/Qwen3.5-9B-MLX-4bit --write
+```
+
+| 参数 | 作用 |
+|---|---|
+| `--write` | 把最快的选项存进配置文件。 |
+| `--list` | 只列出可选方式，不测量。 |
+| `--rows` | 要测试的并发请求数。默认 `1,4`。 |
+| `--tokens` | 要测试的回答长度。默认 `256,1024`。 |
+| `--prompts` | 自备提示词文件，一行一条。 |
+| `--drafters` | 一并比较磁盘上的辅助模型。 |
+| `--targets` | 一并比较同一模型的其他量化版本。不会保存。 |
+| `--models-dir` | 另外要搜索的文件夹。 |
+| `--port` | 测试用临时服务器的端口。 |
+| `--force` | 内存看起来不够也照跑。 |
+
+## 在脚本中使用
+
+`yunshu completion` 打印 `zsh`、`bash` 或 `fish` 的自动补全脚本，不会改你的 shell 配置文件。
+
+```bash runnable
+yunshu completion zsh > ~/.zfunc/_yunshu
+```
+
+这几个参数适用于整个 `yunshu` 命令：
+
+| 参数 | 作用 |
+|---|---|
+| `--json` | 输出一个 JSON 结果。放在命令任何位置都可以。 |
+| `--url`, `-u` | 服务器地址。默认 `http://localhost:8000`，或 `YUNSHU_GATEWAY_URL`。 |
+| `--version`, `-V` | 显示版本。 |
+
+```bash runnable
+yunshu --json status
+```
+
+退出码 0 表示成功，1 表示执行失败或找不到服务器，2 表示参数或值写错。`yunshu top` 读不到服务器时也返回 2。
+
+服务器要求密钥时，设置 `YUNSHU_API_KEY`。连接本机服务器且没设密钥时，会改用 `YUNSHU_AUTH_TOKEN`。连到本机的请求一律不走代理。
+
+## 接下来
 
 - [快速开始](/docs/getting-started/quickstart)
 - [配置](/docs/guides/configuration)
-- [故障排查](/docs/guides/troubleshooting)
-
-`yunshu top --once` 与 `yunshu --json top` 无法读取快照时以 2 结束；其他连接到服务器的指令以 1 回报连接失败。
+- [故障排除](/docs/guides/troubleshooting)

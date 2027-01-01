@@ -1,170 +1,129 @@
 ---
 title: Web search and fetch
-description: Server-side web_search and web_fetch tools, the search providers behind them, the settings that control them, and what leaves your machine.
+description: Let a model search the web and read pages, choose the search sources, and know what leaves your Mac.
 ---
 
-Coding agents and SDK clients can ask Yunshu to search the web or fetch a page while a model is generating. The server runs the tool, feeds the result back to the model and returns the answer together with the tool blocks and citations in the format of the dialect the request used.
+Web search lets a model look things up before it answers, and tell you which pages it used. Your Mac runs the search, so it works with the model you serve and needs no account to start.
 
-| Dialect | Tool types | Notes |
-|---|---|---|
-| Anthropic Messages (`POST /v1/messages`) | `web_search_*` (for example `web_search_20250305`), `web_fetch_*` (for example `web_fetch_20250910`) | results come back as `server_tool_use` and `web_search_tool_result` / `web_fetch_tool_result` blocks; text blocks carry `web_search_result_location` citations |
-| OpenAI Chat Completions (`POST /v1/chat/completions`) | `web_search_options` (`{}` is enough) | the reply's `message.annotations` carry `url_citation` entries indexing into `message.content`; a stream adds `x_yunshu.web_search` progress chunks. |
-| OpenAI Responses (`POST /v1/responses`) | `web_search`, `web_search_preview` | results come back as `web_search_call` items; `open_page` and `find_in_page` actions work on pages the search already retrieved. `web_fetch` is not a Responses tool |
+## Search from the console
 
-See [Server tools](/docs/api/server-tools) for the request and response shapes, and [Coding agents and SDKs](/docs/guides/agents) for which agents use them.
+1. Open **Chat**.
+2. Open the **+** menu next to the message box and turn on **Web search**.
+3. Ask your question. The answer comes with the pages it cites.
 
-<Callout type="warn">
-Web search is not offline inference. With the default settings the **query text, and your IP address, leave the machine** to reach the keyless sources (Wikipedia plus weather and news feeds) and any provider you configured. Queries are written by the model and can contain context from the conversation. Fetched URLs are visible to the origin sites. No conversation history and no client credentials are forwarded, and provider keys go only to their own search APIs. To keep everything local, set `YUNSHU_WEB_SEARCH_PROVIDER=none`.
-</Callout>
+The model decides whether a question needs a search. To start every chat with the switch on, use **Settings** → **General** → **Web search**.
 
-Without a token or a key, another machine on your network can use the models but not paid search providers, code execution or MCP tools; `YUNSHU_OPEN_LAN_TOOLS=1` allows them.
+## Search from your program
 
-## Choose a search provider
-
-`YUNSHU_WEB_SEARCH_PROVIDER` selects the backend. The default is `auto`.
-
-| Value | Behavior |
-|---|---|
-| `auto` | Runs the keyless sources (Wikipedia, plus weather and news feeds, and DuckDuckGo HTML if you enable it below) first, then metered providers if fewer than three results are found. Results are deduplicated and fused with reciprocal-rank fusion, and each source has health backoff so a failing source stops slowing queries down |
-| `none` | Disables server-side search. Requests that declare a search tool get an `unavailable` tool error |
-| `searxng`, `brave`, `tavily`, `exa`, `serper`, `perplexity`, `mojeek`, `marginalia`, `ddg_html`, `wikipedia`, `mwmbl` | Use exactly that provider |
-
-DuckDuckGo HTML is best effort and blocks automated queries, so `YUNSHU_WEB_DDG=1` is what turns it on. `YUNSHU_WEB_KEYLESS=0` turns off every keyless source, which leaves only providers you configured.
+On Chat Completions, add `web_search_options`. An empty object is enough.
 
 ```bash
-# Default: keyless sources plus any configured provider
-yunshu serve -m <model> --set web_search_provider=auto
+curl http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "messages": [{"role": "user", "content": "What is new in the latest Python release?"}],
+    "web_search_options": {}
+  }'
+```
 
-# Keep everything local
-yunshu serve -m <model> --set web_search_provider=none
+The reply cites its sources as `[1]`, and `message.annotations` says which page each mark stands for:
 
-# Add a keyed provider
+```json
+{
+  "choices": [{
+    "message": {
+      "content": "Python ... added ... [1].",
+      "annotations": [
+        {"type": "url_citation", "url_citation": {"url": "https://docs.python.org/...", "title": "...", "start_index": 24, "end_index": 27}}
+      ]
+    }
+  }]
+}
+```
+
+The other APIs take their own form of the same tool:
+
+| API | Add to the request |
+|---|---|
+| Chat Completions | `"web_search_options": {}` |
+| Responses | `"tools": [{"type": "web_search"}]` |
+| Messages | `"tools": [{"type": "web_search_20250305", "name": "web_search"}]` |
+| Gemini | `"tools": [{"googleSearch": {}}]` |
+| Ollama | `POST /api/web_search` with `{"query": "..."}` returns the results without a model |
+
+[Server tools](/docs/api/server-tools) lists every field and reply block.
+
+<Callout type="warn" title="Searching leaves your Mac">
+The search words, and your IP address, go to the search services. The model writes the words, so they can contain things from your conversation. A page that gets opened sees the request too. Your conversation history and your API keys are not sent.
+</Callout>
+
+## Choose where it searches
+
+Out of the box Yunshu asks sources that need no key: Wikipedia, and for weather or news questions also wttr.in and Google News. This finds facts well but is not a full web search.
+
+For better results, add a key for a search service. In the console go to **Settings** → **Network** → **Search providers**. There you can paste a key, switch a source off, or press **Test source**.
+
+You can also set it when you start the server. The first command turns search off. The second adds a Brave key.
+
+```bash
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --set web_search_provider=none
+
 export YUNSHU_BRAVE_API_KEY=...
-yunshu serve -m <model>
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-### Provider settings
+| Provider | What it needs |
+|---|---|
+| Wikipedia, wttr.in, Google News | nothing |
+| DuckDuckGo | `YUNSHU_WEB_DDG=1`. It often blocks automated searches. |
+| Mwmbl | `YUNSHU_WEB_MWMBL=1`. Its data is for noncommercial use only (CC-BY-NC-SA 4.0). |
+| Brave | `YUNSHU_BRAVE_API_KEY` |
+| Tavily | `YUNSHU_TAVILY_API_KEY` |
+| Exa | `YUNSHU_EXA_API_KEY` |
+| Serper | `YUNSHU_SERPER_API_KEY` |
+| Perplexity | `YUNSHU_PERPLEXITY_API_KEY` |
+| Mojeek | `YUNSHU_MOJEEK_API_KEY` |
+| Marginalia | `YUNSHU_MARGINALIA_API_KEY`. Noncommercial keys carry CC-BY-NC-SA data. |
+| Your own SearXNG | `YUNSHU_SEARXNG_URL`, with JSON output enabled |
 
-All of these are registered in the settings registry and listed in [Configuration](/docs/guides/configuration).
+The default `YUNSHU_WEB_SEARCH_PROVIDER=auto` uses all of these that are set up. It asks Brave, Tavily, Exa, Serper, Perplexity and Mojeek only when the other sources find fewer than three results. Each of those six stops after 30 calls a day, which you can change with `YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT`.
+
+To use one provider only, name it, for example `YUNSHU_WEB_SEARCH_PROVIDER=brave`. The value `none` turns search off.
+
+If no token or API key is set, other computers on your network can search only with the sources that cost nothing. `YUNSHU_OPEN_LAN_TOOLS=1` lets them use your keys.
+
+## Let the model read a page
+
+The `web_fetch` tool downloads one address and gives the model its text. It is on by default. In the console, turn on **Web fetch** in the same **+** menu. From a program, use the [Messages API](/docs/api/server-tools) or `POST /api/web_fetch`.
+
+- In a model's tool call, the address must be one that you wrote in the conversation, or that a search or an earlier fetch returned.
+- It reads web pages, plain text, JSON, XML and PDF. It cannot read images or run JavaScript.
+- It refuses addresses on your own Mac and local network, including after a redirect.
+
+## When a search or fetch fails
+
+The request still succeeds. The model is told what went wrong and answers without that result.
+
+If every search fails with `unavailable`, check that `YUNSHU_WEB_SEARCH_PROVIDER` is not `none`. Then press **Test source** on the provider page, or run `yunshu config` to see the state of each source.
+
+## Limits and settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `YUNSHU_WEB_SEARCH_PROVIDER` | `auto` | provider selector, see above |
-| `YUNSHU_WEB_SEARCH_RESULTS` | `5` | results returned per `web_search` call |
-| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | per-provider deadline in seconds in metasearch, so a slow source cannot hold up the query. At 1 s a cold connection timed out and `web_search` failed with no keyed provider |
-| `YUNSHU_WEB_KEYLESS` | on | allow the keyless sources: Wikipedia, the weather and news feeds, and DuckDuckGo when enabled below |
-| `YUNSHU_SEARXNG_URL` | unset | base URL of your own SearXNG instance with JSON output enabled. Optional: the built-in metasearch needs no SearXNG |
-| `YUNSHU_BRAVE_API_KEY`, `YUNSHU_TAVILY_API_KEY`, `YUNSHU_EXA_API_KEY`, `YUNSHU_SERPER_API_KEY`, `YUNSHU_PERPLEXITY_API_KEY`, `YUNSHU_MOJEEK_API_KEY`, `YUNSHU_MARGINALIA_API_KEY` | unset | credentials for hosted search APIs. A configured key joins `auto` |
-| `YUNSHU_WEB_DDG` | off | opt in to DuckDuckGo HTML. Best effort and it answers automated queries with a challenge, so it stays off until you want it |
-| `YUNSHU_WEB_MWMBL` | off | opt in to the Mwmbl small-web index. Its data is CC-BY-NC-SA 4.0 (noncommercial, attribution, share-alike). Choosing `mwmbl` explicitly also opts in |
-| `YUNSHU_WEB_SEARCH_HEALTH_FILE` | `~/.yunshu/cache/websearch-health.json` | a small snapshot of provider health. It stores no query text and no result pages |
-| `YUNSHU_WEB_RESEARCH` | off | enrich snippets with excerpts from the origin pages (extra fetches: those URLs leave the machine too) |
-| `YUNSHU_WEB_RESEARCH_BUDGET` | `4.0` | overall enrichment deadline in seconds (4 at most) |
-| `YUNSHU_WEB_RESEARCH_PAGES` | `6` | origin pages per enrichment (6 at most) |
-| `YUNSHU_WEB_RESEARCH_MODEL` | unset | id of an already loaded local embedding model used to re-rank excerpts. It never loads a model; without it ranking uses BM25 only |
-| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | `8` | most generate, run-tool, continue rounds one request may take |
-
-`yunshu config` shows the effective values and the latest provider health snapshot.
-
-## Fetch pages
-
-`web_fetch` downloads a URL and hands the extracted text to the model. It needs no provider and is on by default.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `YUNSHU_WEB_FETCH` | on | serve the `web_fetch` tool. Off: requests get an `unavailable` error |
-| `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | off | allow private, loopback and link-local destinations. Leave it off unless you know why you need it |
-| `YUNSHU_WEB_FETCH_MAX_BYTES` | `2000000` | largest response body downloaded |
+| `YUNSHU_WEB_SEARCH_RESULTS` | `5` | results per search |
+| `YUNSHU_WEB_SEARCH_CACHE_TTL` | `300` | seconds the same search is answered from memory |
+| `YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT` | `4.0` | seconds to wait for one source |
+| `YUNSHU_WEB_RESEARCH` | off | also open result pages for longer excerpts |
+| `YUNSHU_WEB_FETCH` | on | allow `web_fetch` |
+| `YUNSHU_WEB_FETCH_MAX_BYTES` | `2000000` | largest download |
 | `YUNSHU_WEB_FETCH_TIMEOUT` | `20.0` | seconds to wait for a page |
-| `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | `40000` | extracted text handed to the model is cut to this length (a request's `max_content_tokens` can lower it) |
+| `YUNSHU_WEB_FETCH_MAX_TEXT_CHARS` | `40000` | text handed to the model |
+| `YUNSHU_WEB_FETCH_ALLOW_PRIVATE` | off | allow local addresses |
+| `YUNSHU_SERVER_TOOL_MAX_ITERATIONS` | `8` | tool rounds in one request |
 
-### Network safety rules
-
-The URLs a fetch follows are chosen by the model, and so, through prompt injection, by any web page it read. Yunshu therefore applies one network policy to every outbound fetch (`web_fetch`, the MCP connector and VLM media download):
-
-- Only `http` and `https` URLs are accepted. URLs with embedded credentials, control characters or spaces, a missing host or an out-of-range port are rejected.
-- The hostname is resolved first and the **resolved addresses** are checked. Loopback, private, link-local (including cloud metadata addresses), carrier-grade NAT, multicast, reserved and unspecified addresses are refused, and so are IPv4-mapped IPv6 forms of those. The connection is then pinned to an address that passed the check, so a DNS answer that changes between check and connect cannot slip through.
-- Redirects are followed one hop at a time (at most 5), and every hop goes through the same check.
-- Credentials are bound to the origin that received them. Authorization, API-key and cookie headers are dropped when a redirect changes origin.
-- Downloads are limited by `YUNSHU_WEB_FETCH_MAX_BYTES` and `YUNSHU_WEB_FETCH_TIMEOUT`. Only text-like content types (text, JSON, XML, XHTML, JavaScript) are accepted; other types return `unsupported_content_type`.
-
-The MCP connector has its own switch: `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` is off by default, so a server named in a request must be public. Servers in your own MCP configuration are not affected. See [Server tools](/docs/api/server-tools).
-
-Extracted pages are treated as untrusted data. The research enrichment removes hidden elements and invisible control characters and counts suspected instruction text in a metric, but these filters do not guarantee resistance to prompt injection.
-
-## Tool errors
-
-A failed search or fetch does not fail the request. The model gets a tool result with an error code and can continue. Search codes follow Anthropic's `web_search_tool_result_error`: `invalid_tool_input`, `query_too_long`, `too_many_requests`, `max_uses_exceeded` and `unavailable`. Fetch codes follow `web_fetch_tool_result_error`: `invalid_tool_input`, `url_too_long`, `url_not_allowed`, `url_not_accessible`, `too_many_requests`, `unsupported_content_type`, `max_uses_exceeded` and `unavailable`. When search is disabled, the error hints at the setting that enables it.
-
-## Local Tavily-compatible API
-
-Yunshu also mounts a local, Tavily-style retrieval API under `/tavily`, for clients written against the Tavily SDKs. It is a separate surface from the model tools above and uses the same providers.
-
-| Route | Purpose |
-|---|---|
-| `POST /tavily/search` | search, with optional answer generation by the served chat model |
-| `POST /tavily/extract` | extract page content |
-| `POST /tavily/crawl`, `POST /tavily/map` | crawl a site or list its links (breadth-first, robots rules and host politeness applied) |
-| `POST /tavily/research`, `GET /tavily/research/{request_id}` | start a research task and poll it |
-| `POST /tavily/feedback`, `POST /tavily/logs` | feedback and log submission |
-| `GET /tavily/usage`, `GET /tavily/providers` | local usage estimates and live provider health |
-| `POST /tavily/mcp` | native stateless MCP endpoint |
-
-Point the SDKs at the prefix; there is no `/v1` in this API:
-
-<Tabs items={["Python", "JavaScript"]}>
-<Tab value="Python">
-
-```python
-from tavily import TavilyClient
-
-client = TavilyClient(api_key="tvly-local", api_base_url="http://localhost:8000/tavily")
-print(client.search("MLX inference"))
-```
-
-</Tab>
-<Tab value="JavaScript">
-
-```ts
-import { tavily } from "@tavily/core";
-
-const client = tavily({ apiKey: "tvly-local", apiBaseURL: "http://localhost:8000/tavily" });
-const result = await client.search("MLX inference");
-```
-
-</Tab>
-</Tabs>
-
-Things to know:
-
-- It is a local implementation. Credit billing and Tavily's proprietary ranking and research behavior are not reproduced; credits in responses are informational estimates.
-- Plain search uses lexical ranking and deduplication and makes no model call. An answer or a research report uses the served chat model, and only when you ask for it.
-- `YUNSHU_TAVILY_API_KEY` configures the hosted Tavily service as one of the search providers. It is unrelated to the key your clients send to this local API.
-- When `YUNSHU_AUTH_TOKEN` is set, send it as the key. With no token configured the normal local open policy applies.
-- The upstream `tavily-mcp` package has its base URL hard-coded and cannot be redirected to Yunshu; use the native `POST /tavily/mcp` endpoint instead.
-- Optional Chromium rendering for JavaScript-heavy pages in extract, crawl and map is off by default (`YUNSHU_WEB_RENDER`) and needs the `web-render` extra and an installed browser.
-
-## Support
-
-| Capability | Status |
-|---|---|
-| Messages `web_search_*` server tool with citations | <Support status="supported">supported</Support> |
-| Messages `web_fetch_*` server tool | <Support status="supported">supported</Support> |
-| Responses `web_search` / `web_search_preview`, `open_page`, `find_in_page` | <Support status="supported">supported</Support> |
-| Responses `web_fetch` tool | <Support status="unsupported">not a Responses tool</Support> |
-| Domain filters (`allowed_domains`, `blocked_domains`) | <Support status="partial">applied to results by the server; Responses supports `allowed_domains`</Support> |
-| Offline search | <Support status="unsupported">search always needs the network; use `none` to disable</Support> |
-| Image search in the Tavily API | <Support status="partial">only through a configured SearXNG or Brave provider</Support> |
-
-## Free sources and paid fallback
-
-In `auto`, free sources run together first. Metered providers (Tavily, Brave, Exa, Serper, Perplexity and Mojeek) run only when the free sources return fewer than three results. `YUNSHU_WEB_SEARCH_PAID_DAILY_LIMIT` caps each metered provider at 30 calls per day by default; `0` removes the cap. Counts survive restarts.
-
-Settings → Web search shows calls today, provider terms, health and the last error. `YUNSHU_WEB_SEARCH_DISABLED` disables selected providers; key fields are write-only. `GET /v1/yunshu/search/providers` reads the list and `POST /v1/yunshu/search/test` tests one provider.
-
-## Related
+## Next
 
 - [Server tools](/docs/api/server-tools)
-- [Coding agents and SDKs](/docs/guides/agents)
+- [Local Tavily API](/docs/guides/tavily)
 - [Configuration](/docs/guides/configuration)
-- [Messages](/docs/api/messages) and [Responses](/docs/api/responses)

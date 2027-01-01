@@ -1,235 +1,146 @@
 ---
 title: Chat completions
-description: OpenAI Chat Completions 端点，支持 tools、结构化输出、logprobs、推理、图片/音频/视频输入与流式，并附上旧版文本补全端点。
+description: 用 OpenAI Chat Completions 格式发送对话，拿到模型的下一条回复。
 ---
 
-`POST /v1/chat/completions` 遵循 OpenAI Chat Completions 格式，因此官方 `openai` SDK、LangChain、LiteLLM 与多数 agent 工具只要改 base URL 就能使用。纯文本模型与视觉语言模型由同一个路由提供；请求中只要含有图片、音频或视频块，就会被路由到 VLM。`POST /v1/completions` 是旧版的“给提示词、返回文本”端点，说明放在本页最后。
+这个路由接收一段对话，返回模型的下一条回复。格式和 OpenAI Chat Completions 一致，OpenAI SDK 改一下 base URL 就能用。
 
 <Endpoint method="POST" path="/v1/chat/completions" />
 <Endpoint method="POST" path="/v1/completions" />
 
-<Callout type="info">
-设置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制认证，请见 [API 概览](/docs/api/overview)。单模型模式下 `model` 的值仅供参考；多模型模式下它用来选择模型。
-</Callout>
-
-## 请求
-
-未知的顶层字段会被忽略，所以客户端可以继续发送 Yunshu 用不到的 OpenAI 字段（`service_tier`、`modalities`、`prediction`、`web_search_options`、`safety_identifier` 等）。任何可选字段若为 JSON `null`，视为“未设置”并应用默认值。负的 `top_k`（vLLM 表示“禁用”的写法）会变成 `0`。
-
-### 核心字段
-
-| 参数 | 类型 | 必填 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `model` | string | 是 | 模型 id。单模型模式下仅供参考。 | 支持 |
-| `messages` | array | 是 | 对话内容。至少要有一条内容不为空的 `user` 消息。见[消息](#消息)。 | 支持 |
-| `stream` | boolean | 否 | 使用 Server-Sent Events。默认 `false`。 | 支持 |
-| `stream_options` | object | 否 | 仅能配合 `stream: true`。`include_usage` 会在最后加一个 usage 块；`continuous_usage_stats`（vLLM 扩展）会在每个块都附上累计的 `usage`。 | 支持 |
-| `max_tokens` | integer | 否 | 生成长度上限，`1` 至 `1048576`。省略时为模型的输出上限（262144，Qwen3.8 模型卡的思考模式数值；OpenAI 规范为“直到模型上限”），只能由运维者上限 `YUNSHU_DEFAULT_MAX_TOKENS` 调低。上下文窗口仍会限缩；`x_yunshu.budget` 报告实际值与来源（`max_tokens_source`：`request`、`model_limit`、`operator_cap`）。 | 支持 |
-| `max_completion_tokens` | integer | 否 | OpenAI 较新的名称。两者同时设置时以它为准。 | 支持 |
-| `n` | integer | 否 | 返回的选项数，`1` 至 `128`。配合 `stream: true` 时，每个块都带有所属选项的 `index`；各选项并行生成，因此不同选项的块会交错送达；`seed` 与非流式相同，会派生出每个选项的种子（`seed + index`）。最后一个 usage 块是提示词计一次、所有补全加总。 | 支持 |
-| `stop` | string 或 array | 否 | 最多 16 个停止序列。空字符串会被丢弃。 | 支持 |
-| `user` | string | 否 | 只会连同请求 ID 写入日志，没有其他作用。 | 接受但忽略 |
-| `store` | boolean | 否 | 保留完成的 completion 供日后查询。见[已存储的 completions](/docs/api/stored-completions)。 | 支持 |
-| `metadata` | object | 否 | 最多 16 组字符串键值；`store` 为 true 时会连同 completion 一起存储。 | 支持 |
-| `keep_alive` | string 或 number | 否 | Ollama 风格的常驻提示（`"5m"`、`300`、`-1`、`0`）。在多模型模式下生效。 | 扩展 |
-| `timeout` | number | 否 | 秒数，`1` 至 `600`。时间到时结束生成，返回部分结果与 `finish_reason: "length"`。 | 扩展 |
-
-### 采样
-
-省略的采样字段依次采用模型作者的建议值、模型的 `generation_config.json`、本表的默认值。`YUNSHU_SAMPLING_DEFAULTS=api` 则只采用本表。
-
-| 参数 | 类型 | 默认 | 说明 | 状态 |
-| --- | --- | --- | --- | --- |
-| `temperature` | number | `1.0` | `0` 至 `2`。省略时采用的值见上方说明。 | 支持 |
-| `top_p` | number | `1.0` | `0` 至 `1`。 | 支持 |
-| `top_k` | integer | `0` | `0` 表示禁用。 | 支持 |
-| `min_p` | number | `0.0` | `0` 至 `1`。 | 支持 |
-| `repetition_penalty` | number | `1.0` | `0` 至 `2`。非 OpenAI 字段：沿用 mlx-lm，只看最近 20 个提示词与生成的 token。 | 支持 |
-| `frequency_penalty` | number | `0.0` | `-2` 至 `2`。与 OpenAI 相同：计入每个已生成的 token（不含提示词）。 | 支持 |
-| `presence_penalty` | number | `0.0` | `-2` 至 `2`。与 OpenAI 相同：token 一旦生成过就套用。 | 支持 |
-| `logit_bias` | object | 无 | token id 到偏移量的映射，每个值介于 `-100` 至 `100`。键为字符串形式的 token id。 | 支持 |
-| `seed` | integer | 无 | 任意整数。会折叠到 64 位，因此同一数值的两种写法得到相同流。让采样可复现。 | 支持 |
-| `top_n_sigma` | number | `0.0` | `0` 至 `10`。只保留 logit 落在最大值 n 个标准差内的 token；`0` 为关闭。 | 扩展 |
-| `xtc_probability`、`xtc_threshold` | number | `0.0` | XTC 采样器。概率 `0` 至 `1`，阈值 `0` 至 `0.5`。 | 扩展 |
-| `min_tokens` | integer | `0` | 在累积到这么多 token 之前，屏蔽结束符。 | 扩展 |
-| `ignore_eos` | boolean | `false` | 越过结束符继续生成，直到 `max_tokens`。 | 扩展 |
-| `suppress_tokens` | array of integer | 无 | 永远不会被生成的 token id。 | 扩展 |
-| `stop_token_ids` | array of integer | 无 | 最多 16 个会结束生成的 token id。 | 扩展 |
-| `spec_decode` | boolean | `false` | 要求此请求使用推测解码。只有在模型与路径具备 drafter 时才生效，否则忽略。 | 部分支持 |
-| `lora_adapter` | string | 无 | 此请求使用的 LoRA adapter id。仅限文本模型；VLM 会返回 `400`。 | 部分支持 |
-| `logits_processors` | array | 无 | Python 函数无法通过 HTTP 传送：非空值会返回 `400`。 | 暂不支持 |
-
-### 消息
-
-每条消息的 `role` 为 `system`、`developer`、`user`、`assistant`、`tool` 或 `function`，其他角色都是 `400`。
-
-| 字段 | 类型 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| `content` | string、array 或 null | 文本，或内容块的数组。`system`、`developer` 与 `user` 消息不接受仅含空白的文本与空数组。 | 支持 |
-| `tool_calls` | array | 用于 `assistant` 消息：模型先前发出的调用，含 `id`、`type` 与 `function.name` / `function.arguments`。 | 支持 |
-| `tool_call_id` | string | `tool` 消息必填。 | 支持 |
-| `name` | string | `tool` 消息上的函数名称。 | 支持 |
-| `reasoning_content` 或 `reasoning` | string | `assistant` 消息中先前的推理内容，会交给聊天模板。 | 扩展 |
-
-内容块：
-
-| 块 `type` | 结构 | 说明 |
-| --- | --- | --- |
-| `text` | `{"type": "text", "text": "..."}` | 可带 `prompt_cache_breakpoint` 对象，见[提示词缓存](/docs/guides/prompt-caching)。 |
-| `image_url` | `{"type": "image_url", "image_url": {"url": "..."}}` | 支持 `http`、`https` 与 `data:` URL。`file://` URL 以及指向 loopback、私有或 link-local 主机的 URL 会被以 `400` 拒绝。`detail` 会被接受但仅供参考，像素预算由模型的 processor 决定。`image` 与 `image_data` 块会被规范化成这个结构。 |
-| `input_audio` | `{"type": "input_audio", "input_audio": {"data": "<base64>", "format": "wav"}}` | 路由到接受音频输入的模型。 |
-| `audio_url` | `{"type": "audio_url", "audio_url": {"url": "..."}}` | 同上。 |
-| `video_url`、`video_file` | OpenAI 风格的视频块 | 路由到接受视频输入的模型。 |
-
-模型若不接受某个块的模态，会返回 `400` 并指出该块，例如 `messages.content[type=image_url]: this model accepts text input, not image`。带有媒体的请求若指向不是视觉语言模型的模型，同样返回 `400`。
-
-### Tools
-
-| 参数 | 类型 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| `tools` | array | 函数工具：`{"type": "function", "function": {"name", "description", "parameters"}}`。 | 支持 |
-| `tool_choice` | string 或 object | `auto`、`none`、`required`，或 `{"type": "function", "function": {"name": "..."}}`。`required` 与指定函数都需要非空的 `tools`，且名称必须在 `tools` 内。`allowed_tools` 形式会被折叠成 `tools` 加上模式。 | 支持 |
-| `parallel_tool_calls` | boolean | 默认 `true`。设为 `false` 时最多返回一个调用。 | 支持 |
-
-模型的聊天模板若原生支持 tools，Yunshu 会把 tools 交给模板；否则会注入一段工具提示并从输出解析调用。模型卡上的 `yunshu.contract.tools.mode` 会告诉你是哪一种（`template` 或 `prompt`）。调用会出现在 `message.tool_calls`，并带 `finish_reason: "tool_calls"`。生成之后，服务器会强制执行 `tool_choice: "none"`（不返回任何调用）、指定函数（丢弃其他函数的调用）以及 `parallel_tool_calls: false`（只保留第一个调用）。模型没有发出的调用不会被凭空捏造。字符串类型的参数值会按你 `parameters` 模式中的类型转换。工具可以搭配 JSON schema。`tool_choice: "auto"` 时，工具搭配 `regex`、`choice` 或 `cfg` 文法会返回 `400`；`structural_tag` 搭配强制的工具选择也一样。
-
-关闭思考时，模型有时会用文字回答需要工具的问题。有两种可靠的做法：保持思考开启；或在确定需要调用时发送 `tool_choice: "required"`（此时一定会调用）。在 Qwen4-35B-A3B 上以一个简短问题和一个工具测量：两种做法都是 128 次回答调用 128 次，关闭思考时为 121 次。
-
-### 结构化输出
-
-| 参数 | 说明 | 状态 |
-| --- | --- | --- |
-| `response_format` | `{"type": "text"}`、`{"type": "json_object"}` 或 `{"type": "json_schema", "json_schema": {"name", "schema", "strict"}}`。`json_schema` 必须提供 `json_schema` 对象。`strict: true` 时，对象模式会加上 `additionalProperties: false`。其他 `type` 一律 `400`。 | 支持 |
-| `grammar` | 原生约束：`{"type": "json", "schema": {...}}`、`{"type": "regex", "pattern": "..."}`、`{"type": "choice", "choices": [...]}` 或 `{"type": "cfg", "grammar": "..."}`。优先于 `response_format`。 | 扩展 |
-| `guided_json`、`guided_regex`、`guided_choice`、`guided_grammar` | 同样约束的 vLLM 写法。`guided_regex` 上限 2048 字符，`guided_grammar` 上限 32768。 | 扩展 |
-| `structured_outputs` | vLLM 对象，恰好带 `json`、`regex`、`choice`、`grammar`、`json_object`、`structural_tag` 其中一个。 | 扩展 |
-
-约束式解码会屏蔽 logits，因此从第一个 token 起就能生成符合模式的输出。引擎无法编译的 schema 或 pattern 会返回 `400`。见[结构化输出](/docs/guides/structured-output)。
-
-### 推理
-
-| 参数 | 说明 | 状态 |
-| --- | --- | --- |
-| `enable_thinking` | 开启或关闭模型的思考模式。也会读取 `chat_template_kwargs.enable_thinking`。 | 支持 |
-| `reasoning_effort` | 推理强度。也会读取 `chat_template_kwargs.reasoning_effort`。超出模板自身列表的值会被映射（在使用 `xhigh` 的模板上，`high` 会变成 `xhigh`）。`none` 与 `minimal` 会关闭思考（等同 `enable_thinking: false`）。其他值会原样传给模型的聊天模板，作为模板自己的 `reasoning_effort` 变量（Qwen3.8：`low`、`medium`、`xhigh`）；模板没列出的值会映射到它自己的层级（`high` 与 `max` 变成 `xhigh`）。它不会被换算成思考 token 上限；要设上限请用 `thinking_budget`。模板没有这个变量、或模型没有推理模式时，会被忽略。 | 支持 |
-| `thinking_budget` | 思考 token 上限，`1` 至 `262144`（模型的思考上限）。 | 扩展 |
-| `chat_template_kwargs` | 传给聊天模板的额外变量。 | 支持 |
-
-推理文本会放在 `message.reasoning_content`，与 `content` 分开。推理 token 也算在 `completion_tokens` 内，`usage.completion_tokens_details.reasoning_tokens` 则说明其中有多少。
-
-### Logprobs
-
-| 参数 | 类型 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| `logprobs` | boolean | 在 `choices[].logprobs.content` 返回每个 token 的对数概率。 | 支持 |
-| `top_logprobs` | integer | 每个 token 的候选数，`0` 至 `20`。需要 `logprobs: true`。 | 支持 |
-| `prompt_logprobs` | integer | 提示词各 token 的 logprobs，返回在 `choices[].prompt_logprobs`。仅限 `stream: false`；流式请求带此字段会收到具名错误。 | 扩展 |
-
-### 缓存
-
-| 参数 | 说明 | 状态 |
-| --- | --- | --- |
-| `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options` | OpenAI 的提示缓存参数，适用于所有模型。`prompt_cache_options`（以及作为其 `ttl` 的 `prompt_cache_retention`）决定缓存断点；`prompt_cache_key` 会接受但没有作用。见[提示缓存](/docs/guides/prompt-caching)。 | 部分支持 |
-
-## 示例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+## 发送请求
 
 ```bash
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-local" \
   -d '{
-    "model": "local",
-    "messages": [
-      {"role": "system", "content": "You are concise."},
-      {"role": "user", "content": "Name three prime numbers."}
-    ],
-    "max_tokens": 64
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "messages": [{"role": "user", "content": "Name three prime numbers."}],
+    "enable_thinking": false
   }'
 ```
 
-</Tab>
-<Tab value="Python">
+响应（节选）：
+
+```json
+{
+  "id": "chatcmpl-9f2c4e1ab07d4c3e8a51b2c6",
+  "object": "chat.completion",
+  "created": 1798761600,
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "service_tier": "default",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "2, 3 and 5."},
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 17,
+    "completion_tokens": 9,
+    "total_tokens": 26,
+    "completion_tokens_details": {"reasoning_tokens": 0},
+    "prompt_tokens_details": {"cached_tokens": 0}
+  },
+  "x_yunshu": {"ttft_ms": 210.4, "decode_tps": 48.2}
+}
+```
+
+用 Python 做同样的事，改为流式：
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
-resp = client.chat.completions.create(
-    model="local",
-    messages=[
-        {"role": "system", "content": "You are concise."},
-        {"role": "user", "content": "Name three prime numbers."},
-    ],
-    max_tokens=64,
-)
-print(resp.choices[0].message.content)
-print(resp.usage.prompt_tokens, resp.usage.completion_tokens)
-```
-
-</Tab>
-<Tab value="JavaScript">
-
-```ts
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
-
-const resp = await client.chat.completions.create({
-  model: "local",
-  messages: [
-    { role: "system", content: "You are concise." },
-    { role: "user", content: "Name three prime numbers." },
-  ],
-  max_tokens: 64,
-});
-console.log(resp.choices[0].message.content);
-```
-
-</Tab>
-</Tabs>
-
-### 流式
-
-<Tabs items={["curl", "Python"]}>
-<Tab value="curl">
-
-```bash
-curl -N http://localhost:8000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "local",
-    "stream": true,
-    "stream_options": {"include_usage": true},
-    "messages": [{"role": "user", "content": "Write a haiku about autumn."}]
-  }'
-```
-
-</Tab>
-<Tab value="Python">
-
-```python
 stream = client.chat.completions.create(
-    model="local",
+    model="Qwen3.5-9B-MLX-4bit",
     messages=[{"role": "user", "content": "Write a haiku about autumn."}],
     stream=True,
     stream_options={"include_usage": True},
 )
 for chunk in stream:
     if chunk.choices:
-        delta = chunk.choices[0].delta
-        print(delta.content or "", end="", flush=True)
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
     elif chunk.usage:
         print("\n", chunk.usage.total_tokens, "tokens")
 ```
 
-</Tab>
-</Tabs>
+## 请求字段
 
-### 工具调用
+可选字段传 `null` 等于没传。服务器不认识的字段会忽略。
+
+### 模型与对话
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `model` | string | 必填 | 要用的模型。见 [model 字段](/docs/api/overview#选择模型)。 |
+| `messages` | array | 必填 | 对话内容，旧的在前。 |
+
+每条消息都有 `role`：`system`、`developer`、`user`、`assistant`、`tool` 或 `function`。至少要有一条有内容的 `user` 消息。只有 `system` 或 `developer` 消息的请求也接受，最后一条会当作用户发言。
+
+| 消息字段 | 用于 | 作用 |
+| --- | --- | --- |
+| `content` | 全部 | 文本、[内容片段](#可以发送的内容)数组，或 `null`。 |
+| `tool_calls` | `assistant` | 模型之前的调用：`id`、`type`、`function.name`、`function.arguments`。 |
+| `tool_call_id` | `tool` | 必填。这个结果对应哪次调用。 |
+| `name` | `tool`、`function` | 函数名。 |
+| `reasoning_content` 或 `reasoning` | `assistant` | 之前的推理内容，会交还给模型。 |
+
+### 长度与停止
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `max_tokens` | 整数 1 到 1048576 | 262144 | 回复最长长度，含推理。 |
+| `max_completion_tokens` | 整数 1 到 1048576 | 未设 | 同一上限的新名称，优先于 `max_tokens`。 |
+| `stop` | string 或 array | 无 | 最多 16 个停止字符串。空字符串会丢弃。 |
+| `stop_token_ids` | 整数数组 | 无 | 最多 16 个停止 token id。 |
+| `min_tokens` | 整数 | 0 | 不到这么多 token 不会结束。 |
+| `ignore_eos` | boolean | `false` | 遇到结束 token 仍继续，直到上限。 |
+| `timeout` | 1 到 600 秒 | 未设 | 到时用已生成的内容结束，`finish_reason: "length"`。 |
+
+默认上限可用 `YUNSHU_DEFAULT_MAX_TOKENS` 调低。上限超过 context window（模型一次能看的长度）剩余空间时会自动缩小，`x_yunshu.budget` 会说明。
+
+### 采样
+
+没传的字段依次采用模型厂商的建议值、模型的 `generation_config.json`、下表的值。设 `YUNSHU_SAMPLING_DEFAULTS=api` 则只用下表。
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `temperature` | 0 到 2 | 1.0 | 0 表示总是选概率最高的 token。 |
+| `top_p` | 0 到 1 | 1.0 | Nucleus 采样。 |
+| `top_k` | 整数 | 0 | 0 为关闭，负值按 0。 |
+| `min_p` | 0 到 1 | 0 | 丢掉远低于最优者的 token。 |
+| `repetition_penalty` | 0 到 2 | 1.0 | 惩罚最近出现过的 token。 |
+| `frequency_penalty` | -2 到 2 | 0 | 生成次数越多扣得越多。 |
+| `presence_penalty` | -2 到 2 | 0 | 生成过一次就扣。 |
+| `logit_bias` | object | 无 | token id 到偏置值，各 -100 到 100。 |
+| `seed` | 整数 | 无 | 让采样可复现。 |
+| `n` | 整数 1 到 128 | 1 | 回复数量。有 seed 时第 `i` 个用 `seed + i`。 |
+
+还接受：`top_n_sigma`、`xtc_probability`、`xtc_threshold`、`typical_p`、`mirostat`、`mirostat_tau`、`mirostat_eta`、`dry_multiplier`、`dry_base`、`dry_allowed_length`、`dry_sequence_breakers`、`chinese_english_penalty`、`suppress_tokens`。类型和作用见[额外采样器](/docs/api/extensions#额外采样器)。
+
+### 推理
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `enable_thinking` | boolean | 随模型 | 开关思考。 |
+| `reasoning_effort` | string | 未设 | `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。 |
+| `thinking_budget` | 整数 1 到 262144 | 无 | 思考最多用多少 token。 |
+| `chat_template_kwargs` | object | 无 | 传给模型 chat template 的变量。 |
+
+`none` 和 `minimal` 关闭思考。其他级别交给模型的 chat template，映射到它支持的级别。没有推理级别的模型会忽略。写在 `chat_template_kwargs` 里的 `enable_thinking` 和 `reasoning_effort` 也会读取。
+
+推理文本放在 `message.reasoning_content`，与 `content` 分开。
+
+### 工具
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `tools` | array | 无 | 模型可调用的函数：`name`、`description`、`parameters`。 |
+| `tool_choice` | string 或 object | `auto` | `auto`、`none`、`required`，或指定一个函数。 |
+| `parallel_tool_calls` | boolean | `true` | `false` 时最多返回一个调用。 |
 
 ```python
 tools = [{
@@ -244,195 +155,188 @@ tools = [{
         },
     },
 }]
-
 messages = [{"role": "user", "content": "What is the weather in Taipei?"}]
-first = client.chat.completions.create(model="local", messages=messages, tools=tools)
+first = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit", messages=messages, tools=tools, tool_choice="required"
+)
 call = first.choices[0].message.tool_calls[0]
-print(call.function.name, call.function.arguments)
 
 messages.append(first.choices[0].message.model_dump(exclude_none=True))
 messages.append({"role": "tool", "tool_call_id": call.id, "content": '{"temp_c": 24}'})
-final = client.chat.completions.create(model="local", messages=messages, tools=tools)
+final = client.chat.completions.create(
+    model="Qwen3.5-9B-MLX-4bit", messages=messages, tools=tools
+)
 print(final.choices[0].message.content)
 ```
 
-### JSON schema 输出
+`required` 和指定函数要求 `tools` 非空且包含该名称。`tool_choice` 的 `allowed_tools` 写法、自由文本输入的 custom 工具、旧的 `functions` 和 `function_call` 字段也能用。
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Extract: Ada Lovelace, born 1815."}],
-    response_format={
-        "type": "json_schema",
-        "json_schema": {
-            "name": "person",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {"name": {"type": "string"}, "born": {"type": "integer"}},
-                "required": ["name", "born"],
-            },
-        },
-    },
-)
-print(resp.choices[0].message.content)
-```
+函数由你的程序执行。服务器只返回调用，不会自己编造。
 
-### 图片输入
+想让服务器自己执行工具，发送 `web_search_options` 或 `mcp_servers`。来源链接放在 `message.annotations`，工具结果放在 `x_yunshu`。此时 `n` 大于 1 会被拒绝。见[服务器端工具](/docs/api/server-tools)。
 
-请使用视觉语言模型，例如 Qwen3.5 VLM 检查点。
+### 结构化输出
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{
-        "role": "user",
-        "content": [
-            {"type": "text", "text": "What is in this picture?"},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo..."}},
-        ],
-    }],
-)
-```
+| 字段 | 作用 |
+| --- | --- |
+| `response_format` | `text`、`json_object`，或带 `json_schema` 对象的 `json_schema`。 |
+| `grammar` | `{"type": "json" \| "regex" \| "choice" \| "cfg", ...}`，优先于 `response_format`。 |
+| `structured_outputs` | vLLM 写法，`json`、`regex`、`choice`、`grammar`、`json_object`、`structural_tag` 任选一个。 |
+| `guided_json`、`guided_regex`、`guided_choice`、`guided_grammar` | vLLM 旧写法。 |
 
-### 推理
+约束在生成过程中就生效。`json_schema` 设 `strict: true` 时，对象会加上 `additionalProperties: false`。
 
-```python
-resp = client.chat.completions.create(
-    model="local",
-    messages=[{"role": "user", "content": "Is 391 prime?"}],
-    extra_body={"enable_thinking": True},
-)
-msg = resp.choices[0].message
-print(getattr(msg, "reasoning_content", None))
-print(msg.content)
-print(resp.usage.completion_tokens_details.reasoning_tokens)
-```
+工具可以和 schema 一起用：`auto` 时回复要么是工具调用，要么是符合 schema 的内容。强制调用时 schema 不适用。`auto` 工具配 `regex`、`choice`、`cfg` 文法返回 `400`。
 
-## 响应
+### Log probabilities
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `logprobs` | boolean | `false` | 结果在 `choices[].logprobs.content`。 |
+| `top_logprobs` | 整数 0 到 20 | 未设 | 每个 token 的候选数，需配合 `logprobs`。 |
+| `prompt_logprobs` | 整数 | 未设 | 提示词的 logprobs，在 `choices[].prompt_logprobs`。仅限非流式。 |
+
+### 其他字段
+
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `stream` | boolean | `false` | 边生成边发送。 |
+| `stream_options` | object | 无 | `include_usage`、`continuous_usage_stats`，只能配 `stream`。 |
+| `store` | boolean | `false` | 保存回复，见[存储的补全结果](/docs/api/stored-completions)。 |
+| `metadata` | object | 无 | 随存储回复保存的标签。 |
+| `prompt_cache_options` | object | 无 | 缓存点设在哪，见[提示词缓存](/docs/guides/prompt-caching)。 |
+| `prompt_cache_retention` | string | 无 | 缓存点保留多久。 |
+| `cache_salt` | 最长 256 字符 | 无 | salt 不同的请求不共用缓存。 |
+| `keep_alive` | string 或 number | 服务器设置 | 模型在内存里保留多久，见[让模型保持加载](/docs/api/extensions#让模型保持加载)。 |
+| `spec_decode` | boolean | `false` | 请求推测解码（一次先猜几个 token）。 |
+| `lora_adapter` | string | 无 | 已注册的 adapter，限纯文本模型。 |
+| `user` | string | 无 | 写入日志。 |
+| `modalities`、`audio` | array、object | 文本 | 语音回复，见下文。 |
+
+### 接收但无效果，或会拒绝
+
+- `prediction`、`verbosity` 和不认识的 `service_tier` 无效果。响应的 `x_yunshu.ignored_fields` 会列出。
+- 响应的 `service_tier` 始终是 `"default"`。
+- `prompt_cache_key` 无效果。
+- `logits_processors` 非空返回 `400`，因为 Python 函数无法通过 HTTP 传。
+- 模型不能加载 adapter 时传 `lora_adapter` 返回 `400`，找不到的 adapter 返回 `404`。
+
+## 可以发送的内容
+
+| 片段 `type` | 内容 |
+| --- | --- |
+| `text` | `text` |
+| `image_url` | `image_url.url`：`http`、`https` 或 `data:` URL |
+| `input_audio` | `input_audio.data`（base64）和 `format` |
+| `audio_url` | `audio_url.url` |
+| `video_url`、`video_file`、`input_video` | 视频 |
+| `file` | `file.file_data` 或 `file.file_id`，加 `filename` |
 
 ```json
-{
-  "id": "chatcmpl-9f2c4e1ab07d4c3e8a51b2c6",
-  "object": "chat.completion",
-  "created": 1760000000,
-  "model": "local",
-  "choices": [
-    {
-      "index": 0,
-      "message": {
-        "role": "assistant",
-        "content": "2, 3 and 5.",
-        "reasoning_content": null
-      },
-      "finish_reason": "stop"
-    }
-  ],
-  "usage": {
-    "prompt_tokens": 24,
-    "completion_tokens": 9,
-    "total_tokens": 33,
-    "completion_tokens_details": { "reasoning_tokens": 0 },
-    "prompt_tokens_details": { "cached_tokens": 0 }
-  },
-  "x_yunshu": { "request_id": "req_0f3a9c2d4b7e41a6b8c1d2e3", "ttft_ms": 84.2, "decode_tps": 61.3 }
-}
+{"role": "user", "content": [
+  {"type": "text", "text": "What is in this picture?"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo..."}}
+]}
 ```
 
-- `reasoning_content` 只在模型产生了推理时才会出现。模型调用工具时，`tool_calls` 会取代或伴随 `content`；每个调用都有 `id`（`call_...`）、`type: "function"` 与 `function.name` / `function.arguments`（JSON 字符串）。
-- `finish_reason` 为 `stop`、`length` 或 `tool_calls`。内部原因会被映射：取消或错误映射为 `stop`，超时或内存上限映射为 `length`。
-- `usage.completion_tokens` 已经包含推理 token；`reasoning_tokens` 与 `cached_tokens` 是各自总数内的细项，不会另外相加。`cached_tokens` 是由前缀缓存提供的提示词前缀长度。
-- `choices[].logprobs.content[]` 的每一项为 `{token, logprob, bytes, top_logprobs: [{token, logprob, bytes}]}`。
-- `x_yunshu` 是 [API 概览](/docs/api/overview)中说明的 Yunshu 扩展。
-- `max_tokens` 与 `max_completion_tokens` 小于 1 会返回 `400`，与 OpenAI 相同（只有 `/v1/completions` 接受 0，用于 echo 评分）。要计算提示词长度，请把相同的 `messages` POST 到 `/tokenize`：`count` 就是生成实际会跑的提示词长度。
-- 若 VLM 的结构化输出结果仍未通过校验，会返回 `422` 并附上 `x_yunshu.validation`。
+模型读不了的输入类型返回 `400`。指向本机或私有网络的图片网址会被拒绝。图片的 `detail` 字段接收但不影响结果。
 
-使用 `mcp_servers: ["design"]`，就能在共用工具循环执行已配置的 MCP 服务器；完整结果放在 `x_yunshu.mcp`。需要管理员权限，并受操作者审批上限限制。见 [MCP](/docs/api/mcp)。
+文本文件按文本读取。PDF 读取其文字，视觉模型还会拿到前 20 页的图片。没有文字层的 PDF 发给纯文本模型返回 `400`。每个文件上限 32 MiB。
 
-## 流式
+### 获取语音回复
 
-设置 `stream: true` 后，响应为 `text/event-stream`。每个事件是 `data: <json>` 加一个空行。
+模型能说话时，发送 `"modalities": ["text", "audio"]` 和 `"audio": {"voice": "...", "format": "wav"}`。格式有 `wav` 和 `pcm16`，流式只接受 `pcm16`。该模式不接受 `n` 大于 1、工具、结构化输出、`logprobs`、`stop`、服务器端工具和缓存选项。
 
-1. 第一个块带 `delta: {"role": "assistant", "content": null}`。
-2. 内容块带 `delta.content`。推理会先以 `delta.reasoning_content` 发送，接着才是回答。
-3. 工具调用以 `delta.tool_calls` 流式发送：先是一个带 `index`、`id`、`type` 与 `function.name` 的块，再来是同一个 `index` 的 `function.arguments` 片段。
-4. 带有 `finish_reason` 与空 delta 的块结束该选项。
-5. 有 `stream_options.include_usage` 时，之后还有一个 `choices: []` 的块，内含 `usage` 对象与 `x_yunshu` 统计。
+## 响应内容
+
+| 字段 | 含义 |
+| --- | --- |
+| `choices[].message.content` | 回复文本。 |
+| `choices[].message.reasoning_content` | 模型有推理时才出现。 |
+| `choices[].message.tool_calls` | 调用，含 `id`、`function.name`、`function.arguments`（JSON 字符串）。 |
+| `choices[].finish_reason` | `stop`、`length`、`tool_calls`；使用旧函数字段时为 `function_call`。 |
+| `usage` | token 数。推理计入 `completion_tokens`。 |
+| `usage.prompt_tokens_details.cached_tokens` | 不用重读的提示词 token。 |
+| `x_yunshu` | 时间等细节，见[响应统计](/docs/api/extensions#响应统计)。 |
+
+被时间或内存限制截断的回复，结束原因是 `length`。
+
+## 流式输出
+
+设 `stream: true` 会收到 server-sent events，每个 `data:` 一行 JSON。
+
+```text
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":null,"role":"assistant"},"finish_reason":null}], ...}
+
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Crisp"},"finish_reason":null}], ...}
+
+data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}], ...}
+
+data: [DONE]
+```
+
+1. 第一个 chunk 带 `delta.role`。
+2. 推理走 `delta.reasoning_content`，随后答案走 `delta.content`。
+3. 工具调用先发 `id` 和 `function.name`，再用相同 `index` 分段发 `function.arguments`。
+4. 带 `finish_reason` 的 chunk 结束该 choice。
+5. 有 `include_usage` 时，多一个 `choices` 为空、带 `usage` 的 chunk。
 6. `data: [DONE]` 结束流。
 
-块的 `object` 为 `chat.completion.chunk`。块之间服务器可能发送 SSE 注释行（`: keep-alive`，以及长提示词 prefill 期间的 `: yunshu-progress {...}`），SSE 解析器会忽略注释。如果流开始后生成失败，流会发送单个 `data: {"error": {...}}` 事件，然后是 `[DONE]`。
+以 `:` 开头的行是注释，用于保持连接或汇报进度。中途失败时会收到一个 `data: {"error": ...}`，然后是 `[DONE]`。
 
 ## 错误
 
-| 状态码 | 时机 |
-| --- | --- |
-| 400 | 结构或数值校验失败（`code: validation_error`，`param` 指出字段）、模型不支持的功能、无效的图片 URL、提示词超出上下文窗口、格式错误的 `response_format` 或 `grammar`。 |
-| 401 | 已配置 token，但缺少或不正确。 |
-| 404 | 多模型模式下未知的模型。 |
-| 429 | 队列已满，带 `Retry-After`。 |
-| 500 | 引擎失败（`server_error`）。 |
-| 503 | 没有加载任何模型、模型仍在加载，或有其他请求运行时内存吃紧。 |
-| 504 | 超过 `X-Yunshu-Deadline-Ms` 的期限。 |
-| 507 | GPU 内存不足（`type: memory_error`）。 |
+错误格式见[读懂错误](/docs/api/overview#读懂错误)。
 
-## 支持情况
-
-| 功能 | 状态 |
+| 状态码 | 何时发生 |
 | --- | --- |
-| 文本、system、developer、tool 消息 | <Support status="supported">支持</Support> |
-| 图片输入 | <Support status="supported">视觉语言模型</Support> |
-| 音频与视频输入块 | <Support status="partial">接受它们的模型</Support> |
-| 流式、`stream_options.include_usage` | <Support status="supported">支持</Support> |
-| `n` 大于 1 | <Support status="supported">流式与非流式均可，块带有 `index`</Support> |
-| Function tools、`tool_choice`、`parallel_tool_calls` | <Support status="supported">支持</Support> |
-| `response_format` 的 `json_object` 与 `json_schema` | <Support status="supported">约束式解码</Support> |
-| `logprobs`、`top_logprobs` | <Support status="supported">最多 20 个候选</Support> |
-| `reasoning_effort`、`enable_thinking`、`reasoning_content` | <Support status="supported">具推理模式的模型</Support> |
-| `store`、`metadata` | <Support status="supported">见已存储的 completions</Support> |
-| `user`、`service_tier`、`modalities`、`prediction` | <Support status="unsupported">接受但忽略</Support> |
-| 音频输出（`audio` 请求字段） | <Support status="unsupported">暂不支持；请使用音频路由</Support> |
-| VLM 上的 LoRA；通过 HTTP 的自定义 logits processor | <Support status="unsupported">400</Support> |
+| 400 | 字段缺失或无效、模型读不了的输入、提示词放不下。 |
+| 401 | 缺少密钥或密钥错误。 |
+| 404 | 没有这个模型。 |
+| 413 | 请求超过 32 MiB，或超过你设的提示词上限。 |
+| 422 | 生成完的回复不符合要求的 schema。 |
+| 429 | 请求太多，按 `Retry-After` 等待。 |
+| 500 | 生成失败。 |
+| 503 | 未加载模型、加载失败，或暂时内存不足。 |
+| 504 | 超过你给的截止时间。 |
+| 507 | 内存放不下。 |
+
+提示词超过 context window 时 `code` 为 `"context_length_exceeded"`。
 
 ## 旧版文本补全
 
-`POST /v1/completions` 接受原始提示词并返回文本，不应用聊天模板。它支持与 chat 路由相同的采样参数，以及 `stream`、`stream_options`、`stop`、`seed`、`logit_bias`、`response_format`、`grammar` / `guided_*` 约束、`logprobs`、`n`、`echo` 与 `best_of`。这里没有推理与工具相关参数。
-
-| 参数 | 类型 | 说明 | 状态 |
-| --- | --- | --- | --- |
-| `model` | string | 模型 id。 | 支持 |
-| `prompt` | string、字符串数组、token id 数组，或 token id 数组的数组 | 必填。字符串数组或 token id 数组的数组会依次为每个提示词生成选项。有多个提示词时不可使用 `stream: true`。 | 支持 |
-| `max_tokens` | integer | 默认 `16`（OpenAI completions 规范），上限 `1048576`。也接受 `max_completion_tokens`。 | 支持 |
-| `echo` | boolean | 把提示词放在返回文本之前。配合 `logprobs` 时，提示词 token 也会有 logprobs（限单个字符串提示词）。 | 支持 |
-| `logprobs` | integer | `0` 至 `5`。响应使用旧版的 `tokens`、`token_logprobs`、`top_logprobs`、`text_offset` 数组。 | 支持 |
-| `best_of` | integer | 为每个提示词生成这么多候选，返回平均 logprob 最佳的 `n` 个。必须不小于 `n`；不可配合流式或多个提示词。所有候选都计入 `usage`。 | 支持 |
-| `n` | integer | `1` 至 `128`。配合 `stream: true` 时，块带有 `choices[].index`，与 chat 路由相同。 | 支持 |
-| `suffix` | string | 单个文本 prompt 的 fill-in-the-middle，模型 tokenizer 需声明 FIM token；没有时返回 400。不可搭配 token 数组、批量或 `echo`。 | 支持 |
-| `stop`、`seed`、`temperature`、`top_p`、`top_k`、`min_p`、各种 penalty、`logit_bias`、`stream_options` | | 与 chat 路由相同。 | 支持 |
+`POST /v1/completions` 接着一段纯字符串往下写，不套 chat template，也没有工具。
 
 ```bash
 curl http://localhost:8000/v1/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "local", "prompt": "The capital of France is", "max_tokens": 8, "temperature": 0}'
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "prompt": "The capital of France is", "max_tokens": 8}'
 ```
 
 ```json
 {
-  "id": "cmpl-3b7d1c0e5a9f4d2e8c61a0b7",
+  "id": "cmpl-3b1d0c6f9a2e4d7b8c5f1a90",
   "object": "text_completion",
-  "created": 1760000000,
-  "model": "local",
-  "choices": [{ "index": 0, "text": " Paris.", "finish_reason": "stop" }],
-  "usage": { "prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8 }
+  "choices": [{"index": 0, "text": " Paris.", "finish_reason": "stop"}],
+  "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
 }
 ```
 
-流式使用 `object: "text_completion"` 的块与 `choices[].text`，之后是可选的 usage 块与 `[DONE]`。错误格式与 chat 路由相同。这里也会强制执行模型的能力契约（对不生成文本的模型使用 `response_format`、`grammar` 与 `logprobs` 会返回 `400`）。
+上面的停止、采样、推理、结构化输出字段，以及 `stream`、`keep_alive`、`cache_salt`、`timeout`、`lora_adapter`、`spec_decode` 都能用，只有 `chinese_english_penalty` 无效果。不同的字段如下：
 
-## 相关页面
+| 字段 | 类型 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `prompt` | 字符串、字符串数组、token id 或其数组 | 必填 | 每个提示词各有一个 choice。 |
+| `max_tokens` | 整数 0 到 1048576 | 16 | 0 只计算提示词。 |
+| `echo` | boolean | `false` | 把提示词放在文本前面。 |
+| `suffix` | string | 无 | 中间填充，需模型支持，否则 `400`。 |
+| `logprobs` | 整数 0 到 5 | 0 | 每个 token 的候选数。 |
+| `top_logprobs` | 整数 0 到 5 | 同 `logprobs` | `logprobs` 要大于 0。 |
+| `prompt_logprobs` | 整数 | 未设 | 提示词的 logprobs，限非流式。 |
+| `best_of` | 整数，最大 128 | 未设 | 生成这么多个，保留最好的 `n` 个。不能配流式或多个提示词。 |
 
-- [已存储的 completions](/docs/api/stored-completions)
-- [Responses](/docs/api/responses)
-- [结构化输出](/docs/guides/structured-output)
-- [提示词缓存](/docs/guides/prompt-caching)
-- [模型与能力契约](/docs/api/models)
+## 下一步
+
+- [存储的补全结果](/docs/api/stored-completions)
 - [扩展功能](/docs/api/extensions)
+- [Responses](/docs/api/responses)

@@ -1,34 +1,81 @@
 ---
 title: Upgrade from 0.1.x
-description: What to do, and what behaves differently, when you move to 0.2.0.
+description: How to move from 0.1.x to 0.2.0 without losing chats, and what behaves differently.
 ---
 
-## Before you upgrade
+0.2.0 is a new application around the same engine. Save your chats, upgrade, then check the items that apply to you.
 
-- **macOS 15 or newer** is required. An M5-class Mac needs macOS 26.2 or newer for its NAX kernels.
-- **Export the chats you want to keep** from the console. Chats that the 0.1.9 console saved in the browser do not appear in the new one.
+<Callout type="warn" title="Save your chats first">
+Chats that the 0.1.x console kept in your browser do not show up in the new one by themselves. In 0.1.x, open **Presets and history** in the Playground and press **Export**. You get `yunshu-playground.json`.
+</Callout>
 
 ## Upgrade
 
+Check that your Mac runs macOS 15 or newer. 0.1.9 is the last version for macOS 14. Then run the line that matches how you installed.
+
 ```bash
-uv tool upgrade yunshu      # or: brew upgrade yunshu
-yunshu doctor               # names what is missing or too old
-yunshu service restart      # only if you installed the login service; keeps its options
+uv tool upgrade yunshu
+# or: brew upgrade yunshu
+# or: pip install -U "yunshu[vision]"
 ```
 
-## Afterwards
+```bash
+yunshu doctor
+yunshu service restart
+```
 
-| What changed | What to do |
-|---|---|
-| The console is new: it opens on the chat, and the engine pages are under **Engine**. | See [Console](/docs/getting-started/console). Old page addresses still open. |
-| The default model is chosen again. | **Settings → Default models** has one row for each job. |
-| Coding agents are driven through the Agent Client Protocol. Codex, Claude Code and pi each need a connector; DeepSeek Harness is no longer offered. | The Agent page names the connector and its install command. See [Agents](/docs/guides/agents). |
-| Four settings are gone: `YUNSHU_ALLOW_AUTO_LOAD`, `YUNSHU_AUXILIARY_SCHEDULING`, `YUNSHU_DIFFUSION_SCHEDULER`, `YUNSHU_SHARED_PREFIX`. | A configuration that still names one starts; the log says so. Remove it. |
-| `GET /v1/models` carries only the fields other servers define. | Read `loaded`, sizes and request parameters under `yunshu`. See [Models API](/docs/api/models). |
-| Z-Image needs the `imagegen` extra and a new model folder. | `uv tool install "yunshu[vision,imagegen]" --python 3.13` (name every part you use, such as `audio`: uv replaces the earlier choice), `yunshu install imagegen`, then `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`. |
-| `/v1/audio/speech` answers MP3 when you give no `response_format`. | Send `"response_format": "wav"` if you need WAV. |
-| With API keys, changing keys, settings, MCP servers and downloads in the console asks for an admin key, on this Mac too. | `yunshu keys create me --scope admin` makes one; it is shown once. |
-| `brew upgrade` makes a new environment: parts you added by hand are gone. | `"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"` adds one again. |
-| `yunshu serve` without a model serves every model you have pulled. | Name a model to serve only that one. |
+`yunshu doctor` names what is missing or too old. Run the second line only if you use the [background service](/docs/getting-started/service). It keeps the options you installed it with.
 
-The full list of changes is in the [changelog](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md).
+## Bring your chats back
+
+Open the console at [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/). Go to **Settings → Engine connection** and find **Restore from a backup**. Press **Choose file** and pick your export. You see what will be added before anything is written.
+
+## If you use the console
+
+- The console opens on the chat. The pages about the engine are under **Engine**.
+- Choose your default models again in **Settings → Default models**.
+- `brew upgrade` removes parts you added by hand. [Add them again](/docs/getting-started/install).
+
+## If you use agents, pictures or MCP
+
+Codex, Claude Code and pi each need a small adapter that you install once. DeepSeek Harness is no longer offered.
+
+```bash
+npm install -g @agentclientprotocol/codex-acp
+npm install -g @agentclientprotocol/claude-agent-acp
+npm install -g pi-acp
+```
+
+- Making pictures needs `yunshu install imagegen` after the `imagegen` part. See [Install](/docs/getting-started/install).
+- Z-Image reads a new model folder. Run `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`. The same seed now gives a different picture.
+- An MCP server that Yunshu starts gets only basic environment variables. List anything else it needs under `env` or `env_vars`.
+
+## If other devices or a proxy reach your Mac
+
+- Once an admin key exists, changing keys, settings or model files asks for it, on the Mac too. `yunshu keys create me --scope admin` makes one.
+- Without any key, other devices can chat. They cannot use your paid web search, run code or call MCP servers.
+- An `infer` key can no longer read the Mac's memory, history or downloads.
+- Behind a reverse proxy or tunnel, set `YUNSHU_BEHIND_PROXY=1`.
+- The coding agent answers this Mac only, unless you set `YUNSHU_AGENT_FROM_LAN=1`.
+
+## If you wrote programs against the API
+
+- `GET /v1/models` moved `loaded`, sizes and statistics under `yunshu`. See the [models API](/docs/api/models).
+- `/v1/audio/speech` answers MP3 unless you send `"response_format": "wav"`.
+- Media fields that did nothing before are now refused with a `400` that names them.
+- `yunshu serve` without a model serves every downloaded model. Send a name from `/v1/models`.
+- Batches and evals run only while nobody is waiting for an answer.
+
+## Remove old settings
+
+These four no longer exist. Yunshu starts if you still set them, and the log says so.
+
+- `YUNSHU_ALLOW_AUTO_LOAD`
+- `YUNSHU_AUXILIARY_SCHEDULING`
+- `YUNSHU_DIFFUSION_SCHEDULER`
+- `YUNSHU_SHARED_PREFIX`
+
+## Next
+
+- [All changes](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md)
+- [Console](/docs/getting-started/console)

@@ -1,54 +1,64 @@
 ---
-title: 请求等级
-description: 后台请求（批量、评测、后台代理、标题生成）如何在同一块 GPU 与同一份内存上让位给交互请求。
+title: 请求类别
+description: 批处理、评测这类可以等的工作，怎样让路给有人在等的请求。
 ---
 
-这台 Mac 先服务坐在它前面的人。Yunshu 有两种请求等级：**交互**（默认）与**后台**。后台请求只在没有交互请求时运行，交互请求需要内存时，后台请求会让出来。
+一台 Mac 只有一块 GPU，Yunshu 先给正在等的人。每个请求要么是**交互**（默认），要么是**后台**。后台工作只在没有交互请求时执行。
 
-## 哪些请求是后台
+## 把工作标记为可以等
 
-| 来源 | 方式 |
-|---|---|
-| API 密钥 | 在控制台“密钥”页把请求等级设为“可以等”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
-| 单个请求 | 发送 `X-Yunshu-Class: background`。 |
-| 批量与评测 | 一律是后台。 |
-| opencode 的标题请求 | 按截取到的完整文本识别。 |
+在请求里加上标头：
 
-Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交互请求，不会被暂停或中止。只有在同时有多个请求等待时，其他交互请求会先开始，最多让 10 秒。发送了 `X-Yunshu-Class` 时会忽略这个提示。
+```bash
+curl -s http://localhost:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'X-Yunshu-Class: background' \
+  -d '{"model":"YOUR_MODEL","messages":[{"role":"user","content":"Summarize the log."}]}'
+```
 
-客户端只能降低自己的等级：后台密钥发送 `X-Yunshu-Class: interactive` 仍是后台。未知的值会得到 `400`。Realtime 连接一律是交互。
+也可以标在密钥上：在主控台的密钥页面选**可以等**，或运行 `yunshu keys create NAME --background`。
 
-请求的等级会出现在 `x_yunshu.class`、`GET /v1/yunshu/status` 与服务日志中。
+下面这些工作不用指定就是后台：
 
-## 运行中改等级
+- Batch API 和评测的每一行请求；
+- opencode 在回合开始前发出的标题请求。
 
-`PATCH /v1/requests/{id}` 发送 `{"class": "background"}` 或 `{"class": "interactive"}`，可以更改正在等待或运行的请求；`{id}` 是你发送的 `X-Request-Id`。在控制台上：请求页每一行菜单里的“设为可以等”与“改回普通”，以及工作室生成按钮上方的“可以等”开关（图像、语音或视频制作途中也能切换）。
+客户端只能调低自己。后台密钥发送 `X-Yunshu-Class: interactive` 不会升级。无法识别的值返回 `400`。
 
-更改立刻生效。可以等的回复停在最后一个 token，等没有交互请求时从那里接下去，文本完全相同，中途让出过内存也一样；如果没有空间复制它的状态，它会先继续运行，等有空间再停。图像、语音与视频会停在两个步骤之间。没有“插到最前面”：让另一个请求等就好。
+## 修改进行中的请求
 
-密钥可以更改自己的请求。因为密钥等级、请求头或管理员而成为后台的请求，只有管理员能改回交互。同一个请求每秒最多切换一次。
+```bash
+curl -s -X PATCH http://localhost:8000/v1/requests/REQUEST_ID \
+  -H 'Content-Type: application/json' \
+  -d '{"class":"background"}'
+```
 
-## 在 GPU 上
+`REQUEST_ID` 是该请求的 `X-Request-Id`。主控台“请求与性能”页面上每一行有**设为可以等**和**改回普通**，“生成”页面有**可以等**开关。
 
-- 后台文本请求在模型的队列中等待。流式客户端会收到带有 `"queue_reason": "background"` 的进度注释。
-- 后台请求在自己的驱动程序上运行，只有当进程中没有任何模型在服务交互请求时才前进。新来的交互请求只需等 GPU 上正在执行的那一步，不必等后台回复完成。
-- 新的后台轮次要在最后一个交互请求结束 `YUNSHU_BACKGROUND_LINGER_S`(1.5 秒)之后才开始，让智能体工具循环的下一次调用或紧接着的追问不会撞上它。已经开始的轮次不受此限制。
-- 后台的图像、视频、语音与嵌入请求，会等到没有交互请求时才开始；中途有交互请求进来，就在两个步骤之间暂停。如果有交互请求正在等它（同一个模型一次只做一张图，或内存不足），它会继续做完。
-- 如果交互请求接连不断，后台工作不会前进，也没有为它保留份额。
+密钥可以修改自己的请求。由密钥、标头或管理员设为后台的请求，只有管理员能改回交互。
+
+## “等”意味着什么
+
+- 后台文本请求在队列里等待。流式响应会收到带 `"queue_reason": "background"` 的进度注释。
+- 正在写的后台回复停在原处，之后从那里继续。
+- 没有交互请求满 `YUNSHU_BACKGROUND_LINGER_S`（1.5）秒后，新的后台回合才开始，让代理的下一次调用遇到空闲的 GPU。
+- 等了 3 分钟的回合不再等这段安静时间，遇到下一个空档就开始，不论空档多短。
+- 交互请求持续不断时，后台工作不会推进。
+
+后台的图片、语音和视频只在没有交互工作时开始，并在步骤之间暂停。
 
 ## 内存
 
-暂停的后台请求仍占着内存。交互请求因内存而等待时，最新的后台请求会先让出内存，一次一个，直到放得下：
+暂停中的请求仍占着内存。交互请求需要时，后台请求从最新的开始交出内存：还没发出任何内容的回到队列；正在回复的先暂停，之后从最后一个 token 继续。
 
-- 还没发送任何内容的请求回到队列，之后从最后保存的检查点重新开始；
-- 进行中的回复（不论是否流式）会暂停并让出内存；有空间时，它重新读一次提示与自己已生成的 token，从最后一个接下去，文本相同。客户端只会感觉到停顿。
+内存紧张时，后台工作写入的前缀缓存会先于你的对话被移除。
 
-只有两种情况会以可重试的错误（`503`）结束：它的模型必须让位给另一个模型，或是内容无法重读（omni 模型的语音输出）。
+`YUNSHU_QUEUE_LIMIT` 对两个类别分别计数。
 
-后台请求和其他请求一样使用前缀缓存，但它保存的内容不会被当成进行中的对话保护，内存不足时会比你的对话先被清除。
+## Claude Code 子代理
 
-`YUNSHU_QUEUE_LIMIT` 对两种等级各自计算，后台工作不会占用交互请求的名额。
+标记 `x-claude-code-request-class: subagent` 的请求仍是交互请求，不会被暂停。只有多个请求同时等待时，其他请求先开始，最多 10 秒。带 `X-Yunshu-Class` 标头时忽略这个提示。
 
-## 代码位置
+## 代码在哪里
 
-规则（`POLICY`）与全进程状态（`PRESENCE`）在 `serving/work_scheduler.py`，等级判定在 `yunshu_gateway/request_class.py`，执行在 `batch_runner.py`。测试：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`、`test_can_wait.py`、`test_row_hand_over.py`。
+`serving/work_scheduler.py` 是规则，`yunshu_gateway/request_class.py` 判定类别，`batch_runner.py` 执行。后台 row 在独立的 round driver 上运行，`RoundDriver.hand_over` 把 row 移入或移出。

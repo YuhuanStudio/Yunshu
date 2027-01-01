@@ -1,34 +1,81 @@
 ---
 title: 從 0.1.x 升級
-description: 升到 0.2.0 時要做什麼，以及哪些行為不一樣了。
+description: 怎麼從 0.1.x 換到 0.2.0 又不丟掉對話，以及哪些行為不一樣了。
 ---
 
-## 升級前
+0.2.0 是套在同一個引擎外的全新應用程式。先匯出對話，再升級，最後看跟你有關的項目。
 
-- 需要 **macOS 15 以上**。M5 系列要 macOS 26.2 以上才有 NAX kernel。
-- **把要留的對話先匯出**。0.1.9 主控台存在瀏覽器裡的對話，在新主控台看不到。
+<Callout type="warn" title="先匯出對話">
+舊版主控台存在瀏覽器裡的對話，不會自己出現在新版。請在 0.1.x 的 Playground 打開**預設與紀錄**，按**匯出**，會得到 `yunshu-playground.json`。
+</Callout>
 
 ## 升級
 
+先確認你的 Mac 是 macOS 15 以上。macOS 14 最後能用的版本是 0.1.9。接著依照你的安裝方式執行其中一行。
+
 ```bash
-uv tool upgrade yunshu      # 或：brew upgrade yunshu
-yunshu doctor               # 指出缺少或太舊的部分
-yunshu service restart      # 只有裝過登入服務才需要；原本的選項會保留
+uv tool upgrade yunshu
+# or: brew upgrade yunshu
+# or: pip install -U "yunshu[vision]"
 ```
 
-## 升級後
+```bash
+yunshu doctor
+yunshu service restart
+```
 
-| 變了什麼 | 要做什麼 |
-|---|---|
-| 主控台換新：打開就是對話，引擎頁面收在**引擎**下。 | 見[主控台](/docs/getting-started/console)。舊的頁面網址仍可開啟。 |
-| 預設模型要重新選。 | **設定 → 預設模型**每項工作一列。 |
-| 程式代理改用 Agent Client Protocol。Codex、Claude Code 和 pi 各需要一個轉接程式；不再提供 DeepSeek Harness。 | 代理頁面會寫出轉接程式與安裝指令。見[代理](/docs/guides/agents)。 |
-| 移除四個設定：`YUNSHU_ALLOW_AUTO_LOAD`、`YUNSHU_AUXILIARY_SCHEDULING`、`YUNSHU_DIFFUSION_SCHEDULER`、`YUNSHU_SHARED_PREFIX`。 | 設定檔裡仍寫著也能啟動，日誌會提醒。請刪掉。 |
-| `GET /v1/models` 只回其他伺服器有定義的欄位。 | `loaded`、大小和請求參數移到 `yunshu` 底下。見[模型 API](/docs/api/models)。 |
-| Z-Image 需要 `imagegen` 額外套件和新的模型資料夾。 | `uv tool install "yunshu[vision,imagegen]" --python 3.13`（你用到的部分都要寫上，例如 `audio`：uv 會取代先前的選擇）、`yunshu install imagegen`，再 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。 |
-| `/v1/audio/speech` 沒給 `response_format` 時回 MP3。 | 需要 WAV 就送 `"response_format": "wav"`。 |
-| 有 API 金鑰時，在主控台更改金鑰、設定、MCP 伺服器和下載，會要求管理員金鑰，在這台 Mac 上也一樣。 | 用 `yunshu keys create me --scope admin` 建立一把，只會顯示一次。 |
-| `brew upgrade` 會建立新的環境，你自己加裝的部分會不見。 | 用 `"$(brew --prefix yunshu)/libexec/bin/pip" install "yunshu[audio]"` 重新加裝。 |
-| 沒指定模型的 `yunshu serve` 會提供所有已下載的模型。 | 只要一個就指定它。 |
+`yunshu doctor` 會指出缺少或版本太舊的東西。第二行只有使用[背景服務](/docs/getting-started/service)時才需要，它會沿用安裝時的選項。
 
-完整的變更列表在[更新日誌](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md)。
+## 把對話找回來
+
+打開主控台 [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/)。到**設定 → 引擎連線**，找到**從備份還原**。按**選擇檔案**，挑你剛才匯出的檔案。寫入前會先列出要新增什麼。
+
+## 使用主控台的人
+
+- 主控台打開後先到對話。跟引擎有關的頁面收在**引擎**裡。
+- 預設模型要重新挑一次，位置在**設定 → 預設模型**。
+- `brew upgrade` 會清掉你手動加的套件，請[重新加上](/docs/getting-started/install)。
+
+## 使用代理、圖片或 MCP 的人
+
+Codex、Claude Code 和 pi 各需要裝一次轉接程式。DeepSeek Harness 不再提供。
+
+```bash
+npm install -g @agentclientprotocol/codex-acp
+npm install -g @agentclientprotocol/claude-agent-acp
+npm install -g pi-acp
+```
+
+- 生成圖片要在安裝 `imagegen` 之後再執行 `yunshu install imagegen`，見[安裝](/docs/getting-started/install)。
+- Z-Image 改讀新的模型資料夾。執行 `yunshu pull filipstrand/Z-Image-Turbo-mflux-4bit`。同一個 seed 現在會畫出不同的圖。
+- 由 Yunshu 啟動的 MCP 伺服器只會拿到基本的環境變數。其他需要的要列在 `env` 或 `env_vars`。
+
+## 有其他裝置或代理伺服器連進來的人
+
+- 只要建立過管理員金鑰，改金鑰、設定或模型檔案時就會要求它，在本機也一樣。用 `yunshu keys create me --scope admin` 建立。
+- 完全沒有金鑰時，其他裝置可以聊天，但不能用你的付費網路搜尋、執行程式碼或呼叫 MCP 伺服器。
+- `infer` 金鑰不能再讀取這台 Mac 的記憶體、歷史和下載狀態。
+- 前面有反向代理或通道時，請設定 `YUNSHU_BEHIND_PROXY=1`。
+- 程式代理只回應本機，除非設定 `YUNSHU_AGENT_FROM_LAN=1`。
+
+## 自己寫程式呼叫 API 的人
+
+- `GET /v1/models` 的 `loaded`、大小和統計移到 `yunshu` 底下，見[模型 API](/docs/api/models)。
+- `/v1/audio/speech` 預設回傳 MP3。要 WAV 請送 `"response_format": "wav"`。
+- 以前送了沒作用的媒體欄位，現在回 `400` 並指出是哪一個。
+- 不指定模型的 `yunshu serve` 會提供所有已下載的模型。`model` 要填 `/v1/models` 裡的名稱。
+- 批次和評測只在沒有人等回答時執行。
+
+## 移除舊設定
+
+下面四個設定已經不存在。留著 Yunshu 照樣啟動，日誌會提醒你。
+
+- `YUNSHU_ALLOW_AUTO_LOAD`
+- `YUNSHU_AUXILIARY_SCHEDULING`
+- `YUNSHU_DIFFUSION_SCHEDULER`
+- `YUNSHU_SHARED_PREFIX`
+
+## 下一步
+
+- [完整變更紀錄](https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md)
+- [主控台](/docs/getting-started/console)

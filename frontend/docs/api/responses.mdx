@@ -1,20 +1,293 @@
 ---
 title: Responses
-description: OpenAI Responses API with stored responses, background mode, conversations, compaction, client tools and WebSocket mode.
+description: Generate a reply in the OpenAI Responses format, with server-side conversation history.
 ---
 
-Yunshu serves the OpenAI Responses API on `POST /v1/responses` and the routes around it: retrieve, delete, cancel, list input items, count input tokens, compact a conversation, and the Conversations API. A WebSocket mode is available on the same path. The official `openai` SDK works unchanged (`client.responses.create`, `.retrieve`, `.delete`, `.cancel`, `.input_items.list`, `.compact`, `.input_tokens.count`, `.connect`, `client.conversations.*`).
-
-Every request is translated to the same engine path as [Chat Completions](/docs/api/chat-completions), so sampling, constrained decoding, the prefix cache, vision input and tool calling behave the same. Web search and the `mcp` tool are executed by the server; see [Server tools](/docs/api/server-tools).
+This route returns the model's next reply in the OpenAI Responses format. The server can remember earlier turns, so you send only what is new.
 
 <Endpoint method="POST" path="/v1/responses" />
+
+## Send a request
+
+```bash
+curl http://localhost:8000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "Qwen3.5-9B-MLX-4bit",
+    "input": "Name three prime numbers.",
+    "enable_thinking": false
+  }'
+```
+
+The answer, shortened:
+
+```json
+{
+  "id": "resp-5c9a1e3b7d204f8a9b6c2d10",
+  "object": "response",
+  "status": "completed",
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg-8d1f0a2c4b6e4d9a8c7b5a31",
+      "role": "assistant",
+      "status": "completed",
+      "content": [{"type": "output_text", "text": "2, 3 and 5.", "annotations": []}]
+    }
+  ],
+  "usage": {
+    "input_tokens": 17,
+    "output_tokens": 9,
+    "total_tokens": 26,
+    "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+    "output_tokens_details": {"reasoning_tokens": 0}
+  }
+}
+```
+
+To continue a conversation, pass the id of the last reply:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
+
+first = client.responses.create(model="Qwen3.5-9B-MLX-4bit", input="My name is Ada.")
+second = client.responses.create(
+    model="Qwen3.5-9B-MLX-4bit",
+    input="What is my name?",
+    previous_response_id=first.id,
+)
+print(second.output_text)
+```
+
+## Request fields
+
+A `null` on an optional field means "not set". Fields the server does not know are ignored.
+
+### Model and conversation
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `model` | string | required | The model to use. See [the model field](/docs/api/overview#choose-a-model). |
+| `input` | string or array | required | Your message, or a list of items. |
+| `instructions` | string | none | System text for this request only. It is not carried to the next turn. |
+| `previous_response_id` | string | none | Continue after that stored reply. |
+| `conversation` | string or `{id}` | none | Use a [stored conversation](#keep-a-conversation-on-the-server). Not with `previous_response_id`. |
+| `context_management` | array | none | `[{"type": "compaction", "compact_threshold": N}]` shortens history above `N` tokens. |
+| `truncation` | `auto` or `disabled` | `disabled` | `auto` drops the oldest items when the prompt does not fit. |
+
+### Length and stopping
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `max_output_tokens` | integer 1 to 1048576 | 262144 | Longest reply, reasoning included. |
+| `max_tokens`, `max_completion_tokens` | integer | unset | Same as `max_output_tokens`. Different values are a `400`. |
+| `stop` | string or array | none | Up to 16 non-empty strings that end the reply. |
+| `stop_token_ids` | array of integers | none | Up to 16 token ids that end the reply. |
+| `min_tokens` | integer | 0 | The reply cannot end before this many tokens. |
+| `ignore_eos` | boolean | `false` | Keep going past the model's end token. |
+| `timeout` | number, 1 to 600 s | unset | Ends the reply with what exists, as `incomplete`. |
+
+The default limit can be lowered with `YUNSHU_DEFAULT_MAX_TOKENS`. A limit that does not fit in the context window is reduced, and `x_yunshu.budget` says so.
+
+### Sampling
+
+Fields you leave out take the model maker's recommendation, then the model's `generation_config.json`, then the value below.
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `temperature` | number 0 to 2 | 1.0 | 0 always picks the most likely token. |
+| `top_p` | number 0 to 1 | 1.0 | Nucleus sampling. |
+| `top_k` | integer | 0 | 0 is off. |
+| `min_p` | number 0 to 1 | 0 | Drop unlikely tokens. |
+| `repetition_penalty` | number 0 to 2 | 1.0 | Penalty on recently seen tokens. |
+| `frequency_penalty`, `presence_penalty` | number -2 to 2 | 0 | Penalties on generated tokens. |
+| `logit_bias` | object | none | Token id to bias, each -100 to 100. |
+| `seed` | integer | none | Makes sampling repeatable. |
+| `n` | integer 1 to 128 | 1 | Several replies in one `output`. Not with `stream`. |
+
+Also accepted: `top_n_sigma`, `xtc_probability`, `xtc_threshold`, `suppress_tokens` and the [extra samplers](/docs/api/extensions#extra-samplers) `typical_p`, `mirostat*` and `dry_*`.
+
+### Reasoning
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `reasoning.effort` or `reasoning_effort` | string | unset | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
+| `enable_thinking` | boolean | model's own | Turn thinking on or off. |
+| `thinking_budget` | integer 1 to 262144 | none | Most tokens spent thinking. |
+
+`none` and `minimal` turn thinking off. Reasoning comes back as an output item of type `reasoning`, with the text in `summary`. A later turn can send that item back.
+
+### Tools
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `tools` | array | none | Tools the model may use. |
+| `tool_choice` | string or object | `auto` | `auto`, `none`, `required`, a named tool, or `allowed_tools`. |
+| `parallel_tool_calls` | boolean | `true` | `false` keeps one call. |
+| `max_tool_calls` | integer | none | Most calls in one response. |
+
+```json
+{
+  "model": "Qwen3.5-9B-MLX-4bit",
+  "input": "What is the weather in Taipei?",
+  "tools": [{
+    "type": "function",
+    "name": "get_weather",
+    "description": "Current weather for a city",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+  }]
+}
+```
+
+The call arrives as a `function_call` item. Run the function and send the result with `previous_response_id`:
+
+```json
+{"type": "function_call_output", "call_id": "call_1a2b3c4d", "output": "{\"temp_c\": 24}"}
+```
+
+Your program runs `function`, `custom`, `local_shell`, local `shell`, `tool_search` and `computer` tools, and tools grouped in a `namespace`. The server runs `web_search`, `mcp`, `file_search`, `image_generation`, `code_interpreter` and hosted `shell`. See [server tools](/docs/api/server-tools).
+
+### Structured output
+
+| Field | Effect |
+| --- | --- |
+| `text.format` | `text`, `json_object`, or `json_schema` with `name`, `schema`, `strict`. |
+| `response_format` | The Chat Completions form of the same. |
+| `grammar`, `structured_outputs` | The same as in [chat completions](/docs/api/chat-completions#structured-output). |
+
+### Log probabilities
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `logprobs` | boolean | `false` | Return them on the output text. |
+| `include` | array | none | `message.output_text.logprobs` does the same. |
+| `top_logprobs` | integer 0 to 20 | unset | Alternatives per token. |
+
+### Other fields
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `stream` | boolean | `false` | Send events as the reply is written. |
+| `store` | boolean | `true` | Keep the response for later use. |
+| `background` | boolean | `false` | Answer at once and generate afterwards. |
+| `metadata` | object, up to 16 pairs | none | Returned with the response. |
+| `include` | array | none | Also `reasoning.encrypted_content`, `web_search_call.action.sources`, `file_search_call.results`, `code_interpreter_call.outputs`. |
+| `generate` | boolean | `true` | `false` only reads the prompt into the cache and returns an id. |
+| `prompt_cache_options`, `prompt_cache_retention` | object, string | none | See [prompt caching](/docs/guides/prompt-caching). |
+| `cache_salt` | string up to 256 | none | Different salts never share cache. |
+| `spec_decode` | boolean | `false` | Ask for speculative decoding. |
+| `lora_adapter` | string | none | Registered adapter, on text-only models. |
+
+The header `X-Yunshu-Cache-Store: off` changes the default of `store` to `false`. An explicit `store: true` still stores.
+
+### Accepted without effect, or refused
+
+- `user` and `safety_identifier` are only returned to you.
+- `service_tier` is always reported as `default`.
+- `client_metadata`, `prompt_cache_key`, `stream_options` and `chinese_english_penalty` have no effect. Usage is always in the final event.
+- `keep_alive` is ignored on this route.
+- `logits_processors` with entries is a `400`.
+
+## Content you can send
+
+An item is a message (`role` of `user`, `system`, `developer` or `assistant`), a `function_call`, a `function_call_output`, a `reasoning` item, or an item from an earlier `output`.
+
+| Part `type` | What it carries |
+| --- | --- |
+| `input_text`, `output_text`, `text` | Text |
+| `input_image`, `image_url`, `computer_screenshot` | An image URL or `data:` URL |
+| `input_audio`, `audio_url` | Audio |
+| `input_video`, `video_url`, `video`, `video_file` | Video |
+| `input_file` | `file_data` or `file_id`, plus `filename` |
+
+```json
+{"role": "user", "content": [
+  {"type": "input_text", "text": "What is in this picture?"},
+  {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo..."}
+]}
+```
+
+Text files and PDFs in `input_file` are read as text. An unknown part type is a `400`.
+
+## The answer
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `object` | `resp-...`, `response`. |
+| `status` | `completed`, `incomplete`, `failed`, `cancelled`, `queued` or `in_progress`. |
+| `incomplete_details.reason` | Why it is incomplete, such as `max_output_tokens`. |
+| `output` | Items: `reasoning`, `message`, `function_call` and tool items. |
+| `usage` | `input_tokens`, `output_tokens`, `total_tokens`, cached and reasoning counts. |
+| `usage.x_yunshu` | Timing and other details. See [response statistics](/docs/api/extensions#response-statistics). |
+
+The request's settings are echoed back, among them `temperature`, `tools`, `tool_choice` and `text`.
+
+## Streaming
+
+With `stream: true` you get named server-sent events. A plain text reply sends these:
+
+```text
+event: response.created
+event: response.in_progress
+event: response.output_item.added
+event: response.content_part.added
+event: response.output_text.delta
+event: response.output_text.done
+event: response.content_part.done
+event: response.output_item.done
+event: response.completed
+data: [DONE]
+```
+
+Each event carries a `sequence_number`. Reasoning uses `response.reasoning_summary_text.delta`. Function calls use `response.function_call_arguments.delta` and `.done`. The stream ends with `response.completed`, `response.incomplete` or `response.failed`.
+
+## Errors
+
+| Status | When |
+| --- | --- |
+| 400 | A bad field, input the model cannot read, or a prompt that does not fit. |
+| 401 | A missing or wrong key. |
+| 404 | An unknown model, response, conversation or item. |
+| 410 | A stream can no longer be replayed from that point. |
+| 429 | Too many requests or background streams. |
+| 500, 503, 504, 507 | As in [read errors](/docs/api/overview#read-errors). |
+
+## Work with stored responses
+
 <Endpoint method="GET" path="/v1/responses/{response_id}" />
 <Endpoint method="DELETE" path="/v1/responses/{response_id}" />
-<Endpoint method="POST" path="/v1/responses/{response_id}/cancel" />
 <Endpoint method="GET" path="/v1/responses/{response_id}/input_items" />
-<Endpoint method="POST" path="/v1/responses/input_tokens" />
-<Endpoint method="POST" path="/v1/responses/compact" />
-<Endpoint method="WS" path="/v1/responses" />
+<Endpoint method="POST" path="/v1/responses/{response_id}/cancel" />
+
+Stored responses live in memory. A restart loses them. The server keeps at most 1024 of them and at most `YUNSHU_RESPONSES_STORE_MAX_BYTES` (256 MiB). A `previous_response_id` that is gone is a `404` with `previous_response_not_found`. Send the history in `input` instead.
+
+- `GET` returns the response. `DELETE` removes it.
+- `input_items` lists what was sent. It takes `limit` (1 to 100, default 20), `order` (`desc` by default), `after` and `before`.
+- `cancel` stops a running response.
+
+With API keys, each key sees only its own responses.
+
+## Run in the background
+
+<Callout type="warn">
+A background response exists only in memory. If the server restarts before you fetch it, the result is lost.
+</Callout>
+
+```bash
+curl http://localhost:8000/v1/responses -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "input": "Write a long story.", "background": true}'
+curl http://localhost:8000/v1/responses/resp-5c9a1e3b7d204f8a9b6c2d10
+```
+
+The first answer is `queued`. Fetch it until the status is final.
+
+With `stream: true` too, you get the events and can reconnect with `GET /v1/responses/{id}?stream=true&starting_after=N`. At most `YUNSHU_BG_STREAMS_MAX_LIVE` (64) such streams run at once.
+
+## Keep a conversation on the server
+
 <Endpoint method="POST" path="/v1/conversations" />
 <Endpoint method="GET" path="/v1/conversations/{conversation_id}" />
 <Endpoint method="POST" path="/v1/conversations/{conversation_id}" />
@@ -24,403 +297,37 @@ Every request is translated to the same engine path as [Chat Completions](/docs/
 <Endpoint method="GET" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 <Endpoint method="DELETE" path="/v1/conversations/{conversation_id}/items/{item_id}" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. In single-model mode the `model` field is advisory: the loaded model answers under any name and the response echoes the name you sent. In multi-model mode an unknown model is a `404`.
-</Callout>
+A conversation is a list of items saved on disk, so it survives a restart. Create it with `items` and `metadata`, both optional. Then pass its id as `conversation`, and each turn is added to it.
 
-## Request
+One call adds at most 20 items. A conversation holds at most `YUNSHU_CONVERSATION_MAX_ITEMS` (10000). Listing takes `limit` (1 to 100), `order` (`desc` by default) and `after`.
 
-`POST /v1/responses` takes a JSON body.
+## Shorten a long history
 
-### Input and state
+<Endpoint method="POST" path="/v1/responses/compact" />
 
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `model` | string | yes | Model id. Empty string is rejected. | supported |
-| `input` | string or array of items | yes | A plain string, or items: `message` (roles `user`, `assistant`, `system`, `developer`; `developer` is treated as `system`), `function_call`, `function_call_output`, `reasoning`, `custom_tool_call`, `custom_tool_call_output`, `local_shell_call`, `local_shell_call_output`, `tool_search_call`, `tool_search_output`, `computer_call`, `computer_call_output`, `web_search_call`, `mcp_call`, `mcp_list_tools`, `mcp_approval_request`, `mcp_approval_response`, `compaction`, `item_reference`. Content parts: `input_text`, `input_image`, `input_file`, `input_audio`. Empty strings and empty lists are rejected (except with `generate: false`). | supported |
-| `instructions` | string | no | System prompt for this request. Not carried over by `previous_response_id`. | supported |
-| `previous_response_id` | string | no | Continue from a stored response. The earlier turns are replayed into the prompt, following at most 16 links back. An id that is unknown, evicted, not stored or not yours (at any link of the chain) is a `404` `previous_response_not_found`, never a silently shortened history. The in-memory store holds the 1024 most recent responses within `YUNSHU_RESPONSES_STORE_MAX_BYTES` (default 256 MiB). | supported |
-| `conversation` | string or object | no | A conversation id (or `{"id": ...}`). The conversation items are prepended to `input`, and this turn is appended to the conversation when the response finishes. Cannot be combined with `previous_response_id` (`400`). | supported |
-| `context_management` | array | no | `[{"type": "compaction", "compact_threshold": N}]` compacts the input first when it exceeds N tokens. | supported |
-| `store` | boolean | no | Default `true`, as in the hosted API. A stored response can be retrieved, deleted, cancelled, chained and listed. With `X-Yunshu-Cache-Store: off` and no `store` in the body, the response is not stored and says `store: false`; `store: true` in the body, or `background: true`, still keeps it. | supported |
-| `background` | boolean | no | Generate in the background. Without `stream`, a `queued` response comes back at once; with `stream: true` the events stream live and are kept, so a dropped client can resume with `GET /v1/responses/{id}?stream=true&starting_after=N`. Works with `web_search` and `mcp` tools. | supported |
-| `truncation` | `auto` or `disabled` | no | `auto` drops the oldest non-system messages when the prompt would exceed the context window and reports what was removed in `x_yunshu.context_policy`. `disabled` (default) answers `400` instead. | supported |
-| `generate` | boolean | no | `false` prefills the prompt prefix into the cache and returns a response id with no output (WebSocket prewarm used by Codex). | supported |
-| `metadata` | object | no | At most 16 pairs; echoed on the response. | supported |
-| `include` | array of string | no | `reasoning.encrypted_content` adds an opaque `encrypted_content` to reasoning items; `web_search_call.action.sources` lists search sources. Other values are accepted and have no effect. | partial |
-| `max_tool_calls` | integer | no | Caps the server-tool calls of one response (web search and `mcp`). | supported |
-| `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options`, `safety_identifier`, `service_tier`, `client_metadata`, `user` | various | no | Accepted and echoed where the Response object has the field. They do not change behavior; prefix caching is automatic. | accepted and ignored |
-
-When the summary can be written as the conversation's own next turn, the engine reads the conversation from its prefix cache instead of reading it again.
-
-### Generation
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `max_output_tokens` | integer | no | 1 to 1048576. Omitted (Codex sends none): the model's output limit including reasoning tokens (262144), clamped to the context window; the operator cap `YUNSHU_DEFAULT_MAX_TOKENS` can lower it. `x_yunshu.budget.max_tokens_source` says which applied. `max_completion_tokens` is accepted as an alias. | supported |
-| `temperature` | number | no | 0 to 2. Omitted: the model makers' recommended value, then its `generation_config.json`, then 1.0. | supported |
-| `top_p` | number | no | 0 to 1. Omitted: the model makers' recommended value, then its `generation_config.json`, then 1.0. | supported |
-| `top_k`, `min_p`, `top_n_sigma`, `repetition_penalty`, `frequency_penalty`, `presence_penalty`, `xtc_probability`, `xtc_threshold` | number | no | Extra sampling controls, same ranges as Chat Completions. | extension |
-| `seed` | integer | no | Deterministic sampling seed. | supported |
-| `stop`, `stop_token_ids` | array | no | Up to 16 non-empty stop strings (a single string is accepted). | extension |
-| `min_tokens`, `ignore_eos`, `suppress_tokens`, `logit_bias`, `logprobs`, `top_logprobs`, `n` | various | no | Passed to the engine. `logit_bias` values must be finite and within -100 to 100. `n` greater than 1 is rejected with `stream: true`. | extension |
-| `reasoning` | object | no | `{"effort": "none\|minimal\|low\|medium\|high\|xhigh\|max"}` maps to the template's reasoning effort; `none` and `minimal` turn thinking off. `summary` is not read. | partial |
-| `reasoning_effort`, `enable_thinking`, `thinking_budget` | various | no | Flat equivalents of `reasoning`. | extension |
-| `text` | object | no | `text.format` of type `json_schema` or `json_object` becomes constrained decoding; `text` type is the default. | supported |
-| `response_format`, `grammar` | object | no | Chat-style structured output and grammar constraints (`json`, `regex`, `choice`, `cfg`). | extension |
-| `stream` | boolean | no | Server-Sent Events. | supported |
-| `stream_options` | object | no | Accepted. Usage always arrives in the final event. | accepted and ignored |
-| `timeout`, `lora_adapter`, `spec_decode` | various | no | Engine controls shared with the other routes. `lora_adapter` is rejected for vision-language models. Custom `logits_processors` cannot be sent over HTTP (`400`). | extension |
-
-### Tools
-
-| Parameter | Type | Required | Description | Status |
-| --- | --- | --- | --- | --- |
-| `tools` | array | no | See the tool types below. | partial |
-| `tool_choice` | string or object | no | `auto`, `none`, `required`, a named function (`{"type": "function", "name": "..."}`) or an `allowed_tools` object (folded into the tool list). Forced choices are checked before the stream starts. | supported |
-| `parallel_tool_calls` | boolean | no | Default `true`. | supported |
-
-Supported tool types:
-
-| `type` | Executed by | Status |
-| --- | --- | --- |
-| `function` | Your client. The model's call comes back as a `function_call` item. | supported |
-| `namespace` | Your client. Child tools are flattened for the model; the namespace is kept on the returned call. Duplicate names across namespaces are a `400`. | supported |
-| `custom` | Your client. Comes back as `custom_tool_call` with a plain-text `input`. Text format, and `grammar` formats with `syntax` `regex` or `lark`, are supported (constrained decoding). | supported |
-| `local_shell` | Your client. Comes back as `local_shell_call`. | supported |
-| `tool_search` | Your client, with `execution: "client"` only. `defer_loading` tools stay hidden until a `tool_search_output` loads them. Hosted tool search is a `400`. | partial |
-| `computer` | Your client. See below. | partial |
-| `web_search`, `web_search_preview` | The server. See [Server tools](/docs/api/server-tools). | supported |
-| `mcp` | The server connects to the MCP server you name. See [Server tools](/docs/api/server-tools). | partial |
-| `code_interpreter`, hosted `shell` | The server, in a sandbox on this machine. Opt-in. See [Server tools](/docs/api/server-tools). | partial |
-| `file_search` | The server. Searches files you uploaded (text and PDF) by file id; there is no vector store. | supported |
-| `image_generation` | The server, with an image model. | supported |
-| Other hosted tools | Not available. | not supported |
-
-Client tools (`custom`, `local_shell`, `tool_search`, `computer`) can be combined with `web_search` and `mcp` in one request: the server runs its own tools inside the loop and hands a client tool call back to you, ending the response like any client tool call.
-
-#### The computer tool
-
-`tools: [{"type": "computer"}]` is supported as a client-executed tool. The gateway turns it into a function whose arguments are an ordered `actions` array, and returns a `computer_call` item with `actions` (each action is one of `click`, `double_click`, `drag`, `move`, `scroll`, `keypress`, `type`, `wait`, `screenshot`). `pending_safety_checks` is always empty.
-
-Yunshu never executes a computer action. Your client performs the actions, takes a screenshot and sends it back as a `computer_call_output` item whose `output` is `{"type": "computer_screenshot", "image_url": "..."}` or `{"file_id": "..."}`; the model needs vision input to read it. A `computer_call_output` without a `computer_screenshot` is a `400`. The model is a local model: it is not trained for computer use the way hosted computer-use models are, so action quality depends on the model you load.
-
-## Examples
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+Compaction replaces old turns with a summary the model writes. Your own messages are kept as they are.
 
 ```bash
-curl http://localhost:8000/v1/responses \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-local" \
-  -d '{
-    "model": "local",
-    "instructions": "Answer in one sentence.",
-    "input": "Why is the sky blue?",
-    "max_output_tokens": 200
-  }'
+curl http://localhost:8000/v1/responses/compact -H "Content-Type: application/json" \
+  -d '{"model": "Qwen3.5-9B-MLX-4bit", "previous_response_id": "resp-5c9a1e3b7d204f8a9b6c2d10"}'
 ```
 
-</Tab>
-<Tab value="Python">
+Send `model` and either `input` or `previous_response_id`. The answer has `object: "response.compaction"` and an `output` you send as the next `input`. A summary is limited by `YUNSHU_COMPACT_MAX_TOKENS` (2048).
 
-```python
-from openai import OpenAI
+## Count input tokens
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="sk-local")
+<Endpoint method="POST" path="/v1/responses/input_tokens" />
 
-first = client.responses.create(
-    model="local",
-    input="My name is Mei. Remember it.",
-)
-second = client.responses.create(
-    model="local",
-    previous_response_id=first.id,
-    input="What is my name?",
-)
-print(second.output_text)
-```
+Send the body of a normal request. The answer is `{"object": "response.input_tokens", "input_tokens": 17}`. Definitions of server tools are not counted.
 
-</Tab>
-<Tab value="JavaScript">
+## Use a WebSocket
 
-```ts
-import OpenAI from "openai";
+<Endpoint method="WS" path="/v1/responses" />
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "sk-local" });
+Connect to `ws://localhost:8000/v1/responses` with the same key. Send `{"type": "response.create", ...}` with the usual fields, and read the same events as JSON messages. `response.cancel` stops a reply.
 
-const stream = await client.responses.create({
-  model: "local",
-  input: "Write a haiku about autumn.",
-  stream: true,
-});
-for await (const event of stream) {
-  if (event.type === "response.output_text.delta") process.stdout.write(event.delta);
-}
-```
+## Next
 
-</Tab>
-</Tabs>
-
-### Structured output
-
-```python
-resp = client.responses.create(
-    model="local",
-    input="Extract: Ada Lovelace, born 1815.",
-    text={
-        "format": {
-            "type": "json_schema",
-            "name": "person",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {"name": {"type": "string"}, "born": {"type": "integer"}},
-                "required": ["name", "born"],
-                "additionalProperties": False,
-            },
-        }
-    },
-)
-print(resp.output_text)
-```
-
-### Function tool loop
-
-```python
-tools = [{
-    "type": "function",
-    "name": "get_weather",
-    "description": "Current weather for a city",
-    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
-}]
-r1 = client.responses.create(model="local", input="Weather in Taipei?", tools=tools)
-call = next(i for i in r1.output if i.type == "function_call")
-r2 = client.responses.create(
-    model="local",
-    previous_response_id=r1.id,
-    tools=tools,
-    input=[{"type": "function_call_output", "call_id": call.call_id, "output": '{"temp_c": 24}'}],
-)
-print(r2.output_text)
-```
-
-### Background mode
-
-```python
-job = client.responses.create(model="local", input="Write a long story.", background=True)
-print(job.status)  # queued
-done = client.responses.retrieve(job.id)       # poll until status leaves queued / in_progress
-client.responses.cancel(job.id)                # or cancel
-
-# background + stream: read the events, reconnect from any sequence number
-stream = client.responses.create(model="local", input="Write a long story.", background=True, stream=True)
-for ev in client.responses.retrieve(job_id, stream=True, starting_after=12):
-    ...
-```
-
-A cancel that arrives while the response is still `queued` is honored before any generation runs. If a background generation fails, the stored status becomes `failed` with `error.code` `internal_error`.
-
-## Response
-
-```json
-{
-  "id": "resp-3f2a9c1d5b7e4a60c8d19e22",
-  "object": "response",
-  "created_at": 1760000000,
-  "completed_at": 1760000002,
-  "status": "completed",
-  "model": "local",
-  "output": [
-    {
-      "type": "message",
-      "id": "msg-0d4c7e9a1b2f3c4d5e6f7a8b",
-      "role": "assistant",
-      "status": "completed",
-      "content": [
-        { "type": "output_text", "text": "Sunlight scatters off air molecules, and blue scatters most.", "annotations": [] }
-      ]
-    }
-  ],
-  "usage": {
-    "input_tokens": 28,
-    "output_tokens": 14,
-    "total_tokens": 42,
-    "input_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 0 },
-    "output_tokens_details": { "reasoning_tokens": 0 }
-  },
-  "instructions": "Answer in one sentence.",
-  "tool_choice": "auto",
-  "parallel_tool_calls": true,
-  "store": true,
-  "background": false,
-  "truncation": "disabled",
-  "previous_response_id": null,
-  "metadata": null
-}
-```
-
-The object also echoes the request configuration (`temperature`, `top_p`, `max_output_tokens`, `tools`, `text`, `reasoning`, `service_tier`, ...). When the model reasons, a `reasoning` item with a `summary` of type `summary_text` comes first in `output`. Tool calls appear as `function_call` items with `call_id`, `name` and `arguments`. A response cut short by the token limit has `status: "incomplete"` and `incomplete_details.reason`. Yunshu adds an `x_yunshu` object (timing, cache and speculative-decoding statistics, and `context_policy` when turns were dropped) described in [Extensions](/docs/api/extensions).
-
-### Retrieve, delete, cancel
-
-- `GET /v1/responses/{response_id}` returns the stored response, or `404` with code `response_not_found`.
-- `DELETE /v1/responses/{response_id}` returns `{"id": "...", "object": "response.deleted", "deleted": true}`.
-- `POST /v1/responses/{response_id}/cancel` stops a running generation. For a stored `queued` or `in_progress` response it stores and returns `status: "cancelled"`; for an already finished response it returns that response unchanged; for an unknown id it returns `404`.
-
-Stored responses live in the server process memory (the most recent 1024 are kept) and are lost on restart. A response is only visible to the caller that created it.
-
-### List input items
-
-`GET /v1/responses/{response_id}/input_items` returns this request's own input as Responses items (`message` with `input_text` or `input_image` parts, `function_call`, `function_call_output`). `instructions` and system or developer messages are not listed, and history reached through `previous_response_id` belongs to the earlier responses.
-
-| Query | Description |
-| --- | --- |
-| `limit` | 1 to 100, default 20. |
-| `order` | `desc` (default) or `asc`. |
-| `after`, `before` | Item ids as cursors. An unknown cursor is a `404` with code `item_not_found`. |
-
-The result is `{"object": "list", "data": [...], "first_id", "last_id", "has_more"}`.
-
-### Count input tokens
-
-`POST /v1/responses/input_tokens` accepts the same body as `POST /v1/responses` (`model` is still required) and returns:
-
-```json
-{ "object": "response.input_tokens", "input_tokens": 28 }
-```
-
-The prompt is built like generation (instructions, items, conversation, compaction items, the `previous_response_id` chain, tools) and rendered through the chat template, so the number equals `usage.input_tokens` of the same request. It does not count server-side tool definitions (`web_search`, `mcp`) and does not run an automatic compaction.
-
-### Compact
-
-`POST /v1/responses/compact` compresses a conversation. It takes `model`, and `input` (string or items) and/or `previous_response_id`, plus optional `instructions` and `tools`. All user and developer messages are kept verbatim; the rest is replaced by one opaque `compaction` item that wraps a model-written summary (up to `YUNSHU_COMPACT_MAX_TOKENS` tokens, default 2048). Long histories are summarized in several passes when they do not fit the context window. A client can also ask for the same inside an ordinary request: with a `compaction_trigger` item in `input`, `POST /v1/responses` answers with one `compaction` item and writes no reply. This is what Codex sends for remote compaction.
-
-```json
-{
-  "id": "resp_9a8b7c6d5e4f3a2b1c0d9e8f",
-  "object": "response.compaction",
-  "created_at": 1760000000,
-  "output": [
-    { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "..." }] },
-    { "type": "compaction", "id": "cmp_0123456789abcdef01234567", "encrypted_content": "..." }
-  ],
-  "usage": { "input_tokens": 1200, "output_tokens": 180, "total_tokens": 1380 }
-}
-```
-
-Pass `output` back as `input` in the next request. The `encrypted_content` is a base64 envelope of the summary, not encryption; it only lets a client treat the item as opaque.
-
-## Conversations
-
-The Conversations API stores items server side so you can reuse them with `conversation` instead of resending history. Each conversation is a JSON file under `YUNSHU_CONVERSATIONS_DIR` (default `~/.yunshu/conversations`), so conversations survive restarts.
-
-| Route | Description |
-| --- | --- |
-| `POST /v1/conversations` | Body `{"items": [...], "metadata": {...}}`, both optional. At most 20 items per call and 16 metadata keys. Returns `{"id": "conv_...", "object": "conversation", "created_at", "metadata"}`. |
-| `GET /v1/conversations/{conversation_id}` | Retrieve. |
-| `POST /v1/conversations/{conversation_id}` | Replace `metadata` (required in the body). |
-| `DELETE /v1/conversations/{conversation_id}` | Returns `{"id", "object": "conversation.deleted", "deleted": true}`. |
-| `POST /v1/conversations/{conversation_id}/items` | Body `{"items": [...]}` (required), up to 20 per call. Returns a list. |
-| `GET /v1/conversations/{conversation_id}/items` | `limit` 1-100 (default 20), `order` `desc` (default) or `asc`, `after` cursor. |
-| `GET /v1/conversations/{conversation_id}/items/{item_id}` | Retrieve one item. |
-| `DELETE /v1/conversations/{conversation_id}/items/{item_id}` | Remove one item. |
-
-```python
-conv = client.conversations.create()
-client.responses.create(model="local", conversation=conv.id, input="I like green tea.")
-r = client.responses.create(model="local", conversation=conv.id, input="What do I like?")
-print(r.output_text)
-```
-
-Errors use the OpenAI shape with codes such as `conversation_not_found`, `item_not_found`, `invalid_json`, `missing_required_parameter` and `insufficient_storage` (`507`, disk full).
-
-## Streaming
-
-With `stream: true` the response is Server-Sent Events: each message has an `event:` line equal to the `type` of its JSON `data:` and an ascending `sequence_number`. The stream ends with `data: [DONE]`. Comment lines (`: keep-alive`) may appear while a long prompt is prefilled.
-
-Plain generation emits, in order:
-
-1. `response.created`, `response.in_progress`
-2. For reasoning: `response.output_item.added` (a `reasoning` item), `response.reasoning_summary_part.added`, `response.reasoning_summary_text.delta`, `response.reasoning_summary_text.done`, `response.reasoning_summary_part.done`, `response.output_item.done`
-3. For the message: `response.output_item.added`, `response.content_part.added`, repeated `response.output_text.delta`, `response.output_text.done`, `response.content_part.done`, `response.output_item.done`
-4. For each function call: `response.output_item.added` (already carrying `call_id`, `name`, `arguments`), `response.function_call_arguments.done`, `response.output_item.done`. A function call is delivered whole rather than as argument deltas.
-5. A terminal event: `response.completed`, `response.incomplete` (token limit, timeout or cancellation) or `response.failed`
-
-Other events, depending on the request:
-
-| Event | When |
-| --- | --- |
-| `response.custom_tool_call_input.delta`, `response.custom_tool_call_input.done` | A `custom` tool call. |
-| `response.output_text.annotation.added` | URL citations from web search. |
-| `response.web_search_call.in_progress`, `.searching`, `.completed` | Server-side web search. |
-| `response.mcp_list_tools.in_progress`, `.completed` | The `mcp` tool listed a server's tools. |
-| `response.mcp_call.in_progress`, `response.mcp_call_arguments.delta`, `response.mcp_call_arguments.done`, `response.mcp_call.completed`, `response.mcp_call.failed` | A server-side `mcp` call. |
-
-An error after the stream has started is a terminal `response.failed` event on the same stream (never a second HTTP response); an unknown model with `stream: true` is also reported as `response.failed` with code `model_not_found`.
-
-## WebSocket mode
-
-`WS /v1/responses` speaks OpenAI's Responses WebSocket mode (`client.responses.connect()` in the SDK). Origin and token checks run before the upgrade; with `YUNSHU_AUTH_TOKEN` set, send the token as `Authorization: Bearer ...`, `x-api-key` or a `token` query parameter.
-
-Client messages (JSON text frames):
-
-| Message | Description |
-| --- | --- |
-| `{"type": "response.create", ...body}` | The body fields are the same as `POST /v1/responses`; `stream` is forced on. Optional `stream_id` puts requests in a lane (first in, first out within a lane, parallel across lanes; at most 32 lanes) and optional `client_request_id` names the request. |
-| `{"type": "response.cancel", "id": "..."}` | Cancels by `client_request_id` or `stream_id`. Without an id it cancels every active request on the socket. An unknown id returns a `404` error message. |
-| `{"type": "ping"}` | Answered with `{"type": "pong"}`. |
-
-The server sends the same `response.*` events as the SSE stream, as one JSON object per frame. Failures that are not part of a response arrive as `{"type": "error", "status": 400, "error": {"message", "type"}}`: invalid JSON, an unknown message type, a duplicate active request id (`409`), or too many concurrent requests (`429`, default 16 per connection, setting `YUNSHU_WS_MAX_INFLIGHT`). Outbound events are buffered per connection (`YUNSHU_WS_SEND_QUEUE`); a slow reader pauses generation instead of growing the buffer. Closing the socket cancels its active requests.
-
-```python
-with client.responses.connect() as conn:
-    conn.response.create(model="local", input="Say hi.")
-    for event in conn:
-        if event.type == "response.output_text.delta":
-            print(event.delta, end="")
-        if event.type in ("response.completed", "response.failed"):
-            break
-```
-
-## Errors
-
-Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`.
-
-| Status | Cause |
-| --- | --- |
-| `400` | Invalid body or field (empty `input`, `stop` over 16 items, `logit_bias` out of range, `metadata` over 16 pairs), prompt over the context window with `truncation` disabled (`context_length_exceeded`), a model that does not support a requested feature, `conversation` with `previous_response_id`, unsupported tool combinations, a malformed `computer_call_output`. |
-| `401` / `403` | Missing or wrong token; a key without permission for the model. |
-| `404` | Unknown model (multi-model mode), unknown response (`response_not_found`), unknown `previous_response_id` (`previous_response_not_found`) or file reference. |
-| `413` | Prompt too large to prefill in memory. |
-| `424` | An `mcp` tool server could not be reached (`external_connector_error`). |
-| `502` | The model produced malformed arguments for a client tool, for example invalid `computer` actions. |
-| `503` | No model loaded. |
-
-## Support
-
-| Feature | Status |
-| --- | --- |
-| `POST /v1/responses`, stream and non-stream | <Support status="supported">supported</Support> |
-| Retrieve, delete, cancel, input items, input tokens, compact | <Support status="supported">supported</Support> |
-| `previous_response_id` chaining, `store` | <Support status="supported">supported (in memory, lost on restart)</Support> |
-| Background mode | <Support status="supported">supported, with `stream` and with server tools</Support> |
-| Conversations API | <Support status="supported">supported (persistent)</Support> |
-| `text.format` json_schema and json_object | <Support status="supported">supported</Support> |
-| Function, namespace, custom, local_shell, client tool_search | <Support status="supported">supported</Support> |
-| `computer` tool | <Support status="partial">client-executed; the server never runs actions</Support> |
-| `web_search`, `mcp` | <Support status="supported">supported, server-side</Support> |
-| `code_interpreter`, hosted `shell` | <Support status="partial">server-side in srt, opt-in (`YUNSHU_CODE_EXECUTION`)</Support> |
-| `reasoning.summary` generation, hosted `tool_search` | <Support status="unsupported">not supported</Support> |
-| `file_search` over uploaded files, `image_generation` | <Support status="supported">supported, server-side</Support> |
-| Resuming a background stream (`starting_after`) | <Support status="supported">supported (events kept in memory, lost on restart)</Support> |
-| WebSocket mode | <Support status="supported">supported</Support> |
-
-## Related
-
-- [Chat Completions](/docs/api/chat-completions)
 - [Server tools](/docs/api/server-tools)
-- [Structured output](/docs/guides/structured-output)
-- [Prompt caching](/docs/guides/prompt-caching)
+- [Chat completions](/docs/api/chat-completions)
 - [Extensions](/docs/api/extensions)

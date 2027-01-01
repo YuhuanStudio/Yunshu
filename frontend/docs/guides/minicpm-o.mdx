@@ -1,59 +1,80 @@
 ---
 title: MiniCPM-o 5.5
-description: A model that reads text, pictures, video and speech, and answers in text or in speech.
+description: One model that reads text, pictures, video and recordings, answers out loud, and listens while it speaks.
 ---
 
-MiniCPM-o 5.5 is a 35B mixture-of-experts model. It reads text, pictures, video and speech, and answers in text or in speech (Chinese and English). Licence: Apache-2.0. It takes about 22 GB of memory loaded, about 24 GB while it speaks.
+MiniCPM-o 5.5 is one model for the whole conversation. It reads text, pictures, video and recordings, and answers in writing or out loud in Chinese or English. Its licence is Apache-2.0.
 
-It listens while it talks: see [Live talk](/docs/guides/live-talk).
+Loaded, it takes about 22 GB of memory, and about 24 GB while it speaks. It can also listen while it talks, which is [live talk](/docs/guides/live-talk).
 
-## Get it
+## Get the model
 
-Convert the release (73 GB of bf16 shards; one shard at a time is needed on disk) to the 4-bit checkpoint, then add the voice. Run this from a source checkout:
+You convert the released weights on your Mac once. The release is about 73 GB, and only one piece of it has to be on the disk at a time. Run this from a [source checkout](https://github.com/YuhuanStudio/Yunshu).
+
+1. Download `openbmb/MiniCPM-o-5_5` into a folder.
+2. Convert it to the 4-bit model.
+3. Add the voice. The release folder you name as `RELEASE_VOICE_DIR` must hold `token2wav_causal_vocoder` and the recordings `ref_audio_zh.wav` and `ref_audio_en.wav`.
 
 ```bash
-python scripts/convert_minicpm_o.py openbmb-MiniCPM-o-5_5/ MiniCPM-o-5_5-4bit/
-python scripts/convert_minicpm_voice.py RELEASE_VOICE_DIR MiniCPM-o-5_5-4bit/
-yunshu serve -m MiniCPM-o-5_5-4bit
+uv sync --extra vision --extra audio
+hf download openbmb/MiniCPM-o-5_5 --local-dir MiniCPM-o-release
+uv run python scripts/convert_minicpm_o.py MiniCPM-o-release/ MiniCPM-o-5_5-4bit/
+uv run --with onnx --with onnxruntime --with torch \
+  python scripts/convert_minicpm_voice.py RELEASE_VOICE_DIR MiniCPM-o-5_5-4bit/
+uv run yunshu serve -m MiniCPM-o-5_5-4bit
 ```
 
-`RELEASE_VOICE_DIR` holds the release's `token2wav_causal_vocoder` folder and its two reference recordings. The voice conversion needs `onnx` and `onnxruntime`; serving does not.
+Add `--delete-source-shards` to the first script to remove each downloaded piece after it is converted.
 
-## Pictures
+## Use it in the console
+
+Open `http://127.0.0.1:8100/console/` and choose the model.
+
+- Attach a picture, video or recording and ask about it.
+- Turn on **Speak the reply** to hear the answer while it is written.
+- Press the round button in the empty box to [talk live](/docs/guides/live-talk).
+
+The two voices are the Chinese and English reference voices. **Listen** plays a sample of each.
+
+## Ask about a picture from a program
 
 ```bash
-curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
   "model": "MiniCPM-o-5_5-4bit",
   "messages": [{"role": "user", "content": [
     {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}},
     {"type": "text", "text": "What is written here?"}]}]}'
 ```
 
-Several pictures in one message, and pictures from earlier turns, work.
+You can send several pictures in one message, and earlier ones stay part of the conversation.
 
-## Video
+## Ask about a video
 
-A `video_url` part is turned into pictures, each with its time, so you can ask what happens and when. At most eight frames are taken, spread over the whole clip, so something shorter than the gap between two frames can be missed. The sound of a video is not heard.
+Send a `video_url` part. The model sees pictures from the video, each with its time, so you can ask what happens and when.
 
-## Spoken answers
+A video with sound is heard too. It is cut into pieces of one picture and the sound that follows it, about one a second and at most 64. The sound may be at most ten minutes long. A video without sound gives at most eight pictures.
+
+## Get a spoken answer
 
 ```bash
-curl http://localhost:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
   "model": "MiniCPM-o-5_5-4bit",
   "modalities": ["text", "audio"],
   "audio": {"voice": "en", "format": "wav"},
   "messages": [{"role": "user", "content": "Say hello and count to five."}]}'
 ```
 
-`voice` is `zh` or `en`; the console lists them as the Chinese and English reference voices and plays a sample of each. With `stream: true` the sound arrives as PCM16 at 24 kHz while the answer is being written. `/v1/omni/speech/stream` and the Realtime API answer in the same voices.
+`voice` is `zh` or `en`. With `stream: true` the sound arrives as 16-bit PCM at 24 kHz while the answer is written. The [Realtime API](/docs/api/realtime) answers in the same voices.
 
-## Tools and the prefix cache
+## What it cannot do
 
-`tools` work as for other models. The next turn of a conversation with pictures, video or audio reuses what was already computed.
+- It has only the two voices of the release. You cannot give it your own.
+- A short moment in a long video can fall between two pictures.
 
-## Limits
+Tools work as with other models. In a conversation with pictures or sound, the next turn does not read the earlier part again.
 
-- Speech is written down, not translated.
-- Only the two voices of the release; a voice of your own cannot be given.
-- One video gives at most eight frames; its sound is ignored.
-- Several independent conversations in one request are not offered: send the requests together and the server runs them side by side.
+## Next
+
+- [Live talk](/docs/guides/live-talk)
+- [Multimodal input](/docs/guides/multimodal)
+- [Models](/docs/getting-started/models)

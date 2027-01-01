@@ -1,46 +1,37 @@
 ---
-title: API parity matrix
-description: One row per request or response feature of the OpenAI and Anthropic APIs we serve, one column per route and stream mode; executable probes keep every engaged cell honest and every gap counted.
+title: API parity
+description: "One table of what each API route supports, checked by tests."
 ---
 
-The API layer is four routers that serve the same engine through different dialects: chat completions, Responses, Messages and legacy completions. A feature (tools, `seed`, `logprobs`, structured output, background, server tools, ...) has to work on every route where the spec has it, streamed and not. The **API parity matrix** (`python/yunshu_gateway/api_matrix.json`) is the list of those features and what each route does with them. `tests/unit/test_api_parity.py` and `tests/unit/test_api_parity_wire.py` enforce it. It is the API-layer sibling of the engine path matrix (`python/yunshu_engine/path_matrix.json`, [Architecture](/docs/developers/architecture)).
+A feature such as tools or `logprobs` has to work on every route that should have it, streaming or not. The file `python/yunshu_gateway/api_matrix.json` records this, and tests keep it honest. No model or GPU is needed.
 
-## Shape
+```bash
+uv run pytest tests/unit/test_api_parity.py tests/unit/test_api_parity_wire.py -q
+```
 
-- **Rows** (61): sampling fields, `max_tokens`, `stop`, `n`, `logprobs`, tools / `tool_choice` / parallel calls / tool results, structured output and grammars, reasoning and thinking controls, usage and cached tokens, background, store / retrieve / delete, `previous_response_id` and conversations, cancel and client disconnect, context management and overflow, server tools (web search, web fetch, MCP, code execution, shell), prompt caching fields and `cache_control`, image / audio / video / file input, metadata, `service_tier`, `include`, engine switches, `x_yunshu` and request ids, error envelopes, token counting and batches.
-- **Columns** (9): `chat`, `responses`, `messages` and `completions`, each streamed and non-stream, plus `responses/background`.
-- **Cells**: `engaged` (code evidence plus a probe or a named test that runs exactly that cell), `na` (the spec says it does not apply, with the reason), `partial` or `missing` (a gap, with a `kind` of `unimplemented`, `divergent` or `untested`, an impact and an owner).
+## Read the matrix
 
-## Probes
+Each row is a request or response feature. Each column is a route and a mode: chat completions, Responses, Messages and legacy completions, each streaming and not, plus background Responses.
 
-A cell is `engaged` only while a test exercises it. `test_api_parity_wire.py` runs 434 probes against a scripted engine behind the real routers: it posts the request through the actual route (raw HTTP or the official OpenAI and Anthropic SDKs), streamed, non-stream and as a background response, and checks what reached the engine (forwarding probes: every sampling and constraint field) or what came back (behaviour probes: usage, cached tokens, reasoning split, tool calls, structured output, stored objects, previous-response chains, cancel, client disconnect, context overflow, error envelopes). A `partial` cell whose probe starts passing fails the test until the cell is flipped to `engaged`, so a gap cannot be closed silently.
+| Cell | Meaning |
+|---|---|
+| `engaged` | It works, and a test runs exactly this case |
+| `na` | The API does not define it here, with the reason |
+| `partial` | A gap, with its kind, impact and owner |
+| `missing` | Not built yet |
 
-## Where things stand
+The tests send real requests through the routes against a scripted stand-in for the engine. When a gap starts working, the test fails until you mark the cell `engaged`.
 
-| Column | engaged | na | partial / missing |
-|---|---|---|---|
-| `chat/nonstream` | 39 | 15 | 11 |
-| `chat/stream` | 39 | 15 | 11 |
-| `responses/nonstream` | 52 | 10 | 3 |
-| `responses/stream` | 48 | 12 | 5 |
-| `responses/background` | 40 | 12 | 13 |
-| `messages/nonstream` | 43 | 17 | 5 |
-| `messages/stream` | 38 | 19 | 8 |
-| `completions/nonstream` | 30 | 33 | 2 |
-| `completions/stream` | 31 | 33 | 1 |
+## Add or change a feature
 
-360 cells engaged, 166 not applicable, 59 gaps. `gap_budget` in the matrix is that last number; it may only go down.
+1. Add the field to the request model.
+2. Add a row, or extend one, and fill every column.
+3. Add a probe in `tests/unit/test_api_parity_wire.py`, or name a route test that covers the cell.
+4. When you close a gap, lower `gap_budget` in the same commit.
 
-## Guards
+The tests fail when a request model or a server tool gains something that has no row. `gap_budget` counts the open gaps, so a new gap has to be a deliberate change.
 
-- A new request field on any of the four request models, a new server-tool kind (`ServerToolDef.kind`) or a new `server_tools` module fails the test until it has a row.
-- Evidence (code needles, test functions) that moves or disappears fails the test.
-- `duplicates` lists 14 features implemented more than once across routers (tool-call streaming, usage building, sampling resolution, server-tool loops, error mapping, disconnect handling, stop and finish mapping, reasoning split, `response_format` parsing, `tool_choice` enforcement, message conversion, `n > 1`, text and VLM branches, stored objects), each with the file paths and a one-line unification proposal.
+## Next
 
-## Adding or changing a feature
-
-1. Add the request field to the router, then a row (or the field on an existing row) in `api_matrix.json`.
-2. Fill the nine cells. Prefer a probe in `test_api_parity_wire.py`; otherwise cite a route-level test by file and function.
-3. If you close a gap, flip the cell and lower `gap_budget` in the same commit.
-
-Run `uv run pytest tests/unit/test_api_parity.py tests/unit/test_api_parity_wire.py -q`. See also [Request lifecycle](/docs/internals/request-lifecycle) and [Agent compatibility](/docs/developers/agent-compat).
+- [Contributing](/docs/developers/contributing)
+- [Agent compatibility](/docs/developers/agent-compat)

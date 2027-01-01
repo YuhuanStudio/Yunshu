@@ -1,230 +1,151 @@
 ---
 title: 运维
-description: 健康检查探针、Prometheus 指标、即时请求查看与取消、服务器属性、交互式文档、速率限制与日志。
+description: 检查服务器是否正常、查看与取消请求，并通过 HTTP 管理它。
 ---
 
-这些路由是为了把 Yunshu 当作服务运行而准备的：给服务管理员或负载平衡器用的探针、Prometheus 端点、进行中请求的即时查看，以及 OpenAPI 文档。更完整的状态对象请见[扩展](/docs/api/extensions)中的 `GET /v1/yunshu/status`。
+这些路由给负责让服务器持续运行的人：确认它活着、看它在做什么、停掉某个请求。
+
+```bash
+curl http://localhost:8000/health/ready
+curl http://localhost:8000/v1/requests
+```
+
+服务器正常时，第一个命令会返回 `"ready": true`。
+
+## 谁可以调用什么
+
+一旦设置了令牌或 API 密钥，几乎所有路由都要带。仍开放的有 `/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/redoc`、`/openapi.json`、`/` 和控制台的静态文件。用 `Authorization: Bearer <key>` 或 `x-api-key` 带上密钥。
+
+权限分两级：普通密钥可以使用模型、查看自己的请求；管理需要 admin 权限。完全没有令牌或密钥时，只有本机可以做管理操作。创建密钥的方法见[认证与密钥](/docs/guides/auth-and-keys)。
+
+## 检查健康状态
 
 <Endpoint method="GET" path="/health" />
 <Endpoint method="GET" path="/health/live" />
 <Endpoint method="GET" path="/health/ready" />
-<Endpoint method="GET" path="/metrics" />
-<Endpoint method="GET" path="/v1/requests" />
-<Endpoint method="GET" path="/v1/requests/{request_id}" />
-<Endpoint method="DELETE" path="/v1/requests/{request_id}" />
-<Endpoint method="GET" path="/props" />
-<Endpoint method="GET" path="/v1/props" />
-<Endpoint method="GET" path="/version" />
-<Endpoint method="GET" path="/docs" />
-<Endpoint method="GET" path="/openapi.json" />
-
-## 哪些路由需要 token
-
-配置 `YUNSHU_AUTH_TOKEN` 或创建任何 API 密钥后就会强制验证。强制验证时，下列路径仍然公开，让探针与文档可以继续运作：`/health`、`/health/live`、`/health/ready`、`/version`、`/docs`、`/redoc`、`/openapi.json`、`/` 与控制台的静态资源。其余一切，包含 `/metrics`、`/props` 与请求相关路由，都需要 `Authorization: Bearer <token>` 或 `x-api-key`。
-
-## 健康检查探针
 
 | 路由 | 用途 | 响应 |
-| --- | --- | --- |
-| `GET /health` | 精简的存活摘要。进程能响应时一律 `200`。 | `{"status": "ok", "engine": {"loaded": bool}, "server_state": "running", "uptime_seconds": 12.3}` |
-| `GET /health/live` | 存活探针。 | `{"alive": true, "state": "running"}` |
-| `GET /health/ready` | 就绪探针。就绪时 `200`，未就绪时 `503`。 | `{"ready": bool, "checks": {...}}` |
+|---|---|---|
+| `/health` | 快速查看。 | `status`, `engine.loaded`, `server_state`, `uptime_seconds` |
+| `/health/live` | 进程是否存活。 | `alive`, `state` |
+| `/health/ready` | 能否接收请求，不行时返回 `503`。 | `ready`, `checks` |
 
-`server_state` 与 `state` 的值为 `running`、`shutdown_requested` 或 `shutting_down`。这些端点是公开的，所以刻意不返回模型名称、队列深度或内存数字。
-
-符合下列任一情况时，`GET /health/ready` 返回 `503`：
-
-- 服务器正在为关闭而排空请求（`checks.not_shutting_down` 为 `false`），
-- 没有加载任何模型，也无法按需加载（`checks.model_loaded` 为 `false`），
-- Metal 内存用量达到或超过系统内存的 95%（`checks.gpu_memory_ok` 为 `false`）。
-
-多模型模式下，已注册但尚未加载的模型视为就绪，因为请求会按需加载它们；`checks.models_registered` 会报告注册的数量。如果没有加载模型是因为加载失败，响应正文会带有含加载错误的 `reason`。
-
-```json
-{ "ready": true, "checks": { "not_shutting_down": true, "model_loaded": true, "gpu_memory_ok": true } }
-```
-
-存活检查请用 `GET /health/live`，就绪检查请用 `GET /health/ready`。
-
-## Prometheus 指标
-
-`GET /metrics` 返回 Prometheus 文本格式。它永远挂载，若配置了 bearer token 就需要验证，所以请在 Prometheus 的抓取工作中配置 bearer 验证。指标使用 `yunshu_` 前缀：
-
-| 指标家族 | 内容 |
-| --- | --- |
-| `yunshu_request_total`、`yunshu_request_duration_seconds` | 依 method、status 与端点分组的 HTTP 请求数；请求延迟直方图。 |
-| `yunshu_gateway_active_requests` | 目前进行中的推理请求数。 |
-| `yunshu_tokens_generated_total`、`yunshu_ttft_seconds` | 生成 token 数与首 token 延迟。 |
-| `yunshu_itl_p50_ms`、`yunshu_itl_p99_ms`、`yunshu_compute_utilization_pct` | 延迟百分位与使用率 gauge。 |
-| `yunshu_kv_prefix_cache_*` | 前缀缓存项目数、命中、未命中与哈希冲突。 |
-| `yunshu_apc_*` | batch runner 的自动前缀缓存：RAM 与 SSD 层、各层查找、命中的 token 数、逐出、WARM 层字节数与压缩比。 |
-| `yunshu_spec_decode_*` | 推测解码：草稿与被接受 token、接受率。带 `model_id` 标签。 |
-| `yunshu_gpu_busy_seconds_total`、`yunshu_round_driver_busy_seconds_total` | 累计的 GPU 忙碌秒数；一段时间内的闲置比例等于 1 减去第一个指标的变化率。 |
-
-哪些家族有数据取决于所用的引擎与功能；没用到的家族会维持零。指标中的内存数字单位为字节。
+服务器正在关闭或暂停维护、没有任何模型已加载或可加载、或 GPU 占用的内存达到整机的 95% 时，`/health/ready` 就不是 ready。有注册模型的服务器，即使还没加载任何一个也算 ready。加载失败时 `reason` 会说明原因。这些路由不会透露模型名称或内存数字。
 
 ## 查看与取消请求
 
-每个请求都有 id（你的 `X-Request-Id` 或产生的值，见[扩展](/docs/api/extensions)）。以下路由以该 id 运作。
+<Endpoint method="GET" path="/v1/requests" />
+<Endpoint method="GET" path="/v1/requests/{request_id}" />
+<Endpoint method="PATCH" path="/v1/requests/{request_id}" />
+<Endpoint method="DELETE" path="/v1/requests/{request_id}" />
+<Endpoint method="POST" path="/v1/cancel" />
 
-`GET /v1/requests` 列出进行中的请求：
-
-```json
-{
-  "object": "list",
-  "count": 1,
-  "data": [
-    {
-      "request_id": "job-8",
-      "elapsed_s": 8.12,
-      "phase": "prefill",
-      "prompt_tokens": 93268,
-      "cached_tokens": 0,
-      "processed_tokens": 92160,
-      "percent": 98.8,
-      "tokens_per_second": 8125.3,
-      "eta_s": 0.1,
-      "path": "/v1/chat/completions",
-      "stream": true,
-      "model": "local",
-      "engine_request_id": "chatcmpl-...",
-      "cancelled": false
-    }
-  ]
-}
-```
-
-`phase` 为 `starting`、`queued`、`prefill` 或 `decode`。排队中的请求会显示 `queue_position` 与 `queue_est_wait_ms`；解码中的请求会显示 `completion_tokens`。没有经过受追踪的 HTTP 路径的生成（例如批量工作）会以 phase `running` 出现。
-
-`GET /v1/requests/{request_id}` 以 `{"object": "yunshu.request", ...}` 返回单一请求，字段相同；id 不存在或已完成则返回 `404`。要追踪长时间的非流式 prefill，请轮询这个路由。
-
-`DELETE /v1/requests/{request_id}` 依客户端请求 id 或 completion id 取消。返回 `{"object": "yunshu.request", "id": ..., "status": "cancelled"}`；若请求已受理但尚未交给引擎，则为 `"cancelling"`（一注册就会被取消）。未知的 id 返回 `404`。`POST /v1/cancel` 以正文做同样的事，见[扩展](/docs/api/extensions)。
-
-`PATCH /v1/requests/{request_id}` 带 `{"class": "background"}` 或 `{"class": "interactive"}`，让等待中或运行中的请求让路或收回；见[请求等级](/docs/developers/request-classes)。
-
-`POST /v1/yunshu/maintenance` 带 `{"paused": true}` 会让进行中的请求做完并卸载模型；加上 `wait_s` 时，新到的请求会暂时挂起到恢复服务，而不是被拒绝。
-
-## 服务器属性
-
-`GET /props` 与 `GET /v1/props`（同一个处理函数）返回 llama.cpp 风格的所服务模型属性，给会探测这些属性的工具：
+每个请求都有 id：你发送的 `X-Request-Id`，或服务器生成并放在 `X-Request-ID` 返回的值。列表列出排队中和运行中的请求，包含当前阶段、token 数和速度。
 
 ```json
-{
-  "default_generation_settings": { "n_ctx": 32768 },
-  "model_path": "mlx-community/Qwen3.5-0.8B-MLX-bf16",
-  "chat_template": "{% ... %}",
-  "total_slots": 1
-}
+{"object": "list", "count": 1, "data": [{"request_id": "job-8", "phase": "prefill", "percent": 98.8, "prompt_tokens": 93268, "cached_tokens": 0, "path": "/v1/chat/completions", "stream": true}]}
 ```
 
-它只报告单一所服务的模型；没有加载模型，或在多模型模式下没有单一所服务的引擎时，返回 `503`。要取得各模型的详细信息，请用 `GET /v1/models`，见[模型](/docs/api/models)。
-
-`GET /version` 返回 `{"version", "service": "yunshu", "description"}`。
-
-## 交互式文档
-
-`GET /docs` 提供 Swagger UI，`GET /redoc` 提供 ReDoc，`GET /openapi.json` 提供所有已注册路由的 OpenAPI 文档。即使配置了 token，这三者也都是公开的。
-
-## 管理端点
-
-`/v1/yunshu/*` 下 Yunshu 专属路由（另见[认证与密钥](/docs/guides/auth-and-keys)与[遥测](/docs/guides/telemetry)）。每条路由的细节与测试状态见 `docs/guides/API_SURFACE.md`。标注 admin 的需要管理员 token。
-
-| 路由 | 返回或作用 |
-|---|---|
-| `GET /v1/yunshu/memory` | 统一内存账本：各持有者（权重、前缀缓存 RAM 与 warm 层、MLX 缓存、实时 KV）、工作集、主机压力 |
-| `GET /v1/yunshu/cache, /cache/tiers` | 前缀缓存条目与各层用量、命中、SSD 读取速率（只有哈希标签，不含 token） |
-| `POST /v1/yunshu/cache/clear, /cache/tiers/clear` | 清除常驻 APC 或单一层（admin；全局清除时引擎未空闲会回 409） |
-| `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}`, `POST /v1/yunshu/downloads/{id}/pause`、`/resume`、`/first` | 队列、列出与取消 Hugging Face 下载到模型目录，暂停、继续单个下载或把它排到最前；磁盘放不下时返回 507 |
-| `GET /v1/yunshu/models/local` | 磁盘上所有模型（无论是否已注册） |
-| `GET /v1/yunshu/models/{id}/hub` | Hugging Face Hub 对本机模型的信息：仓库、谁用什么方式量化、原模型 |
-| `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | 注册或取消注册本机 checkpoint，不加载（多模型模式） |
-| `POST /v1/yunshu/models/{id}/reload`, `GET /v1/yunshu/models/{id}/fit`, `GET /v1/yunshu/models/impact`, `POST /v1/yunshu/models/cancel` | 重新加载以应用设置、内存 fit 试算、驱逐影响、取消加载或下载 |
-| `GET /v1/yunshu/logs, /logs/stream` | 已遮蔽的内存内服务器日志环（admin），普通或 SSE |
-| `GET /v1/yunshu/spec-decode` | MTP / DFlash 各草稿深度的 drafted 与 accepted token 数 |
-| `GET /v1/yunshu/requests/recent, /requests/history` | 已完成请求环与轮替的 serve log 元数据（只有数字，无提示词） |
-| `GET /v1/yunshu/bundle, /bundle/manifest` | 本机诊断文件与其内容清单；不会上传 |
-
-## 兼容 Tavily 的路由
-
-在 `/tavily` 之下，Yunshu 以自己的搜索与截取层提供 Tavily REST API 的本地实现：`POST /tavily/search`、`POST /tavily/extract`、`POST /tavily/crawl`、`POST /tavily/map`、`POST /tavily/research`、`GET /tavily/research/{request_id}`、`POST /tavily/feedback`、`POST /tavily/logs`、`GET /tavily/usage`、`GET /tavily/providers`，以及 MCP 端点 `POST /tavily/mcp`。这些路径没有 `/v1`，错误格式为 `{"detail": {"error": "..."}}`。配置了 token 时，Tavily 客户端可以用 bearer token，或在请求正文中以 `api_key` 传入。这里不计费：`GET /tavily/usage` 报告的 credits 一律为零。供应商与配置请见[网页搜索指南](/docs/guides/web-search)。
-
-## 速率限制与受理控制
-
-- **依 IP 的速率限制。** 默认关闭。把 `YUNSHU_RATE_LIMIT_RPM` 设为正数，就会对每个客户端 IP 激活 token bucket（每分钟请求数，突发量等于上限）。超过时返回 `429` 与 `Retry-After`，格式符合该路由的错误格式。健康检查、文档与 `/metrics` 不受限，CORS preflight 也不受限。只有列在 `YUNSHU_TRUSTED_PROXIES` 的代理才会采信 `X-Forwarded-For`。
-- **受理控制。** 对生成路由一律激活。`YUNSHU_QUEUE_LIMIT`（默认 64）限制进行中的请求数，超过时返回 `429`；内存压力过高且仍有其他请求在运行时返回 `503`。两者都带有 `Retry-After`。见[扩展](/docs/api/extensions)。
-- **Deadline。** 请求标头 `X-Yunshu-Deadline-Ms` 限制一个请求能等待与运行的时间。
-
-## 日志
-
-每个请求都会记录其请求 id、method、路径、状态码与延迟，并在 `X-Request-ID` 响应标头中返回该 id。成功的请求以 debug 级别记录，`4xx` 为 warning，`5xx` 为 error，所以默认的 `INFO` 级别只会显示有问题的请求；配置 `YUNSHU_LOG_LEVEL=DEBUG` 可看到每一个请求。耗时超过 `YUNSHU_SLOW_REQUEST_THRESHOLD` 秒（默认 30）的请求会记录 `SLOW_REQUEST` 警告，统一内存用量超过 85% 时会记录 `MEMORY_PRESSURE` 警告。健康检查、文档与 `/metrics` 的请求不会被记录。以 launchd 服务运行时，服务日志会轮替并压缩，且会屏蔽机密，见[服务](/docs/getting-started/service)。
-
-`/debug` 之下另有额外的查看路由，但只有在 `YUNSHU_DEBUG_ROUTES=1` 时才会挂载，且需要 token 或 `YUNSHU_AUTH_DISABLED`。它们是诊断辅助，不是稳定的 API。
-
-## 示例
-
-<Tabs items={["curl", "Python", "JavaScript"]}>
-<Tab value="curl">
+`phase` 是 `starting`、`queued`、`prefill`（读提示词）、`decode`（生成中）或 `running`。排队中的请求还会显示 `queue_position`。请求结束后查询单条会返回 `404`。
 
 ```bash
-curl -i http://localhost:8000/health/ready
-curl -s http://localhost:8000/metrics | head
-curl -s http://localhost:8000/v1/requests
 curl -X DELETE http://localhost:8000/v1/requests/job-8
+curl -X PATCH http://localhost:8000/v1/requests/job-8 -H "Content-Type: application/json" -d '{"class": "background"}'
+curl http://localhost:8000/v1/cancel -H "Content-Type: application/json" -d '{"cancel_all": true}'
 ```
 
-</Tab>
-<Tab value="Python">
+`DELETE` 停掉一个请求，响应的 `status` 是 `cancelled`；还没交给模型时是 `cancelling`。`PATCH` 设 `background` 让请求给别人让路，设 `interactive` 取回优先级。自己的请求一定能操作，用 `cancel_all` 全部停止需要 admin。
 
-```python
-import httpx
+## 暂停以便维护
 
-base = "http://localhost:8000"
-ready = httpx.get(f"{base}/health/ready")
-print(ready.status_code, ready.json())
+<Endpoint method="GET" path="/v1/yunshu/maintenance" />
+<Endpoint method="POST" path="/v1/yunshu/maintenance" />
 
-for r in httpx.get(f"{base}/v1/requests").json()["data"]:
-    print(r["request_id"], r["phase"], r.get("percent"))
-```
+`{"paused": true}` 让进行中的请求做完、卸载所有模型，新请求返回 `503`。`{"paused": false}` 重新加载。加上 `wait_s` 时，新请求改为先等最多那么久。需要 admin。
 
-</Tab>
-<Tab value="JavaScript">
+## 监控指标
 
-```ts
-const base = "http://localhost:8000";
-const ready = await fetch(`${base}/health/ready`);
-console.log(ready.status, await ready.json());
+<Endpoint method="GET" path="/metrics" />
 
-const { data } = await (await fetch(`${base}/v1/requests`)).json();
-for (const r of data) console.log(r.request_id, r.phase, r.percent);
-```
+`/metrics` 返回 Prometheus 文本格式，有密钥时需要带上。所有指标名称以 `yunshu_` 开头。
 
-</Tab>
-</Tabs>
+| 名称 | 内容 |
+|---|---|
+| `yunshu_request_total`, `yunshu_request_duration_seconds`, `yunshu_errors_total` | HTTP 请求、耗时与错误。 |
+| `yunshu_tokens_generated_total`, `yunshu_ttft_seconds` | 生成的 token 数与首字时间。 |
+| `yunshu_gateway_active_requests` | 处理中的请求。 |
+| `yunshu_apc_*`, `yunshu_kv_prefix_cache_*` | 已读内容的复用情况。 |
+| `yunshu_spec_decode_*` | 猜字加速：猜的与被接受的 token。 |
 
-## 错误
+## 查询服务器信息
 
-| 状态码 | 情况 |
-| --- | --- |
-| `401` | 已配置 token，路由不是公开的，而请求没有有效的 token。 |
-| `404` | 请求 id 不存在。 |
-| `429` | 速率限制（激活时）或队列上限。 |
-| `503` | 就绪检查失败、因内存压力而拒绝，或没有单一模型加载时调用 `GET /props`。 |
+<Endpoint method="GET" path="/version" />
+<Endpoint method="GET" path="/props" />
+<Endpoint method="GET" path="/v1/props" />
+<Endpoint method="GET" path="/docs" />
+<Endpoint method="GET" path="/openapi.json" />
 
-## 支持状况
+`/version` 返回版本和已开启的功能。`/props` 提供部分工具会查的 llama.cpp 风格信息，没有单个已加载模型时返回 `503`。`/docs` 是所有路由的交互页面，`/redoc` 是另一种版式，`/openapi.json` 是给程序读的清单。
 
-| 功能 | 状态 |
-| --- | --- |
-| 存活、就绪与精简健康检查 | <Support status="supported">支持</Support> |
-| Prometheus `/metrics` | <Support status="supported">支持</Support> |
-| 请求列表、轮询与取消 | <Support status="extension">Yunshu 扩展</Support> |
-| `/props` | <Support status="partial">精简的 llama.cpp 风格子集，单一模型</Support> |
-| 依 IP 的速率限制 | <Support status="partial">除非配置 `YUNSHU_RATE_LIMIT_RPM`，否则关闭</Support> |
-| slot 管理路由（`/slots`） | <Support status="unsupported">未提供</Support> |
-| Tavily credits 计费 | <Support status="unsupported">本地实现，不计费</Support> |
+## 管理服务器
 
-## 相关页面
+控制台用的就是这些路由，你也可以直接调用。
 
-- [扩展](/docs/api/extensions)：`GET /v1/yunshu/status`、预热与请求 id。
-- [服务](/docs/getting-started/service)：以 launchd 运行。
-- [故障排除](/docs/guides/troubleshooting)：探针失败时该检查什么。
-- [网页搜索指南](/docs/guides/web-search)：兼容 Tavily 的路由。
+### 读取状态
+
+| 路由 | 内容 | 权限 |
+|---|---|---|
+| `GET /v1/yunshu/status` | 模型、请求、内存与速度。 | 密钥 |
+| `GET /v1/yunshu/requests/recent` | 最近完成的请求。 | 密钥 |
+| `GET /v1/yunshu/events` | 变化实时推送（SSE）。 | 密钥 |
+| `GET /v1/yunshu/memory`, `GET /v1/yunshu/host` | 内存占用分布与整机负载。 | admin |
+| `GET /v1/yunshu/history`, `GET /v1/yunshu/requests/history` | 历史图表与过往请求数据。 | admin |
+| `GET /v1/yunshu/spec-decode` | 猜字加速的命中情况。 | admin |
+| `GET /v1/yunshu/logs`, `GET /v1/yunshu/logs/stream` | 最近的服务器日志，已移除机密。 | admin |
+| `GET /v1/yunshu/bundle`, `GET /v1/yunshu/bundle/manifest` | 本地诊断文件与其内容清单。 | admin |
+| `GET /v1/yunshu/config`, `GET /v1/yunshu/cors`, `GET /v1/yunshu/service` | 设置、允许的网页与服务状态。 | admin |
+
+没有任何令牌或密钥时，本机的普通请求也能读 `GET /v1/yunshu/config`。
+
+### 做更改
+
+| 路由 | 作用 |
+|---|---|
+| `PATCH /v1/yunshu/config`, `PATCH /v1/yunshu/cors` | 保存设置与允许的网页。 |
+| `POST /v1/yunshu/service/restart` | 重启以服务运行的服务器。 |
+| `GET /v1/yunshu/keys`, `POST /v1/yunshu/keys`, `PATCH /v1/yunshu/keys/{key_id}`, `DELETE /v1/yunshu/keys/{key_id}`, `POST /v1/yunshu/keys/{key_id}/rotate`, `GET /v1/yunshu/usage` | 管理 API 密钥与查看用量。 |
+| `POST /v1/yunshu/downloads` and the routes under it | 下载模型：列出、搜索、检查能否放下、暂停、继续、取消。 |
+| `GET /v1/yunshu/starters`, `GET /v1/yunshu/models/local` | 入门模型与磁盘上的所有模型。 |
+| `GET /v1/yunshu/models/{model_id}/fit`, `GET /v1/yunshu/models/{model_id}/hub`, `GET /v1/yunshu/models/impact` | 能否放下、来源信息、会卸载什么。 |
+| `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | 把本地模型加入或移出列表。 |
+| `POST /v1/yunshu/models/{model_id}/reload`, `POST /v1/yunshu/models/cancel` | 重新加载以应用设置，或取消加载。 |
+| `POST /v1/yunshu/warmup` | 预先读取内容，让之后的请求更快开始。 |
+| `GET /v1/yunshu/cache`, `GET /v1/yunshu/cache/tiers` | 提示词缓存的内容。 |
+| `POST /v1/yunshu/cache/clear`, `POST /v1/yunshu/cache/tiers/clear` | 清空缓存。 |
+| `POST /v1/yunshu/models/{model_id}/prepare`, `POST /v1/yunshu/models/{model_id}/tune/spec` | 整理 Flash-Next 模型，或测试加速选项。 |
+| `POST /v1/yunshu/leases` | 让某个模型在一段时间内保持加载。 |
+| `GET /v1/yunshu/search/providers`, `POST /v1/yunshu/search/test` | 检查与测试网页搜索服务。 |
+
+除了模型的 `hub` 路由只需要密钥，其余都要 admin。只要有过管理密钥，修改密钥、设置、CORS、下载、模型注册与 MCP 服务器即使在本机也要带上它。完整路由与字段请看你服务器上的 `/docs`。
+
+`/tavily` 下的 Tavily 兼容搜索路由见 [Tavily](/docs/guides/tavily)。
+
+## 限制与日志
+
+为了保护服务器，下列情况会拒绝请求：
+
+| 状态码 | 原因 | 设置 |
+|---|---|---|
+| `429` | 同时处理的请求太多（默认 64）。 | `YUNSHU_QUEUE_LIMIT` |
+| `429` | 单个地址每分钟请求太多。默认关闭。 | `YUNSHU_RATE_LIMIT_RPM` |
+| `503` | 其他请求运行中且 GPU 内存快满。 | `YUNSHU_MEMORY_PRESSURE_REJECT` |
+
+这些响应都用 `Retry-After` 告诉你多久后再试。要限制请求最多能等和运行多久，发送 `X-Yunshu-Deadline-Ms`。
+
+默认级别的日志只记录问题，想看每个请求就设 `YUNSHU_LOG_LEVEL=DEBUG`。超过 `YUNSHU_SLOW_REQUEST_THRESHOLD` 秒（默认 30）的请求记为 `SLOW_REQUEST`。`/debug` 路由只有在 `YUNSHU_DEBUG_ROUTES=1` 时存在，内容随时可能改变。
+
+## 接下来
+
+- [扩展功能](/docs/api/extensions)
+- [服务](/docs/getting-started/service)
+- [故障排除](/docs/guides/troubleshooting)

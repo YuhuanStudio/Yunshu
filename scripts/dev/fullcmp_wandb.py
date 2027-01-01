@@ -20,6 +20,7 @@ Layout (one W&B group per raw root, so a project can hold several comparisons):
 Run under `taskpolicy -b nice -n 19` so it never shows up in a measured job's quiet gate. Needs `wandb login`
 once. Uploads aggregated numbers and labels only (no prompts, outputs or logs).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -31,12 +32,37 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fullcmp_report as fr  # noqa: E402
 
 CTX_K = {"1K": 1, "4K": 4, "8K": 8, "16K": 16, "32K": 32, "64K": 64, "128K": 128}
-COLUMNS = ["batch", "family", "engine", "ctx", "conc", "kind", "out", "variant", "phase", "n",
-           "ttft_s", "dec_tps", "agg_tps", "dec_min", "dec_max", "ttft_min", "ttft_max", "cached",
-           "ttft_s_spread_pct", "dec_tps_spread_pct", "agg_tps_spread_pct", "label"]
+COLUMNS = [
+    "batch",
+    "family",
+    "engine",
+    "ctx",
+    "conc",
+    "kind",
+    "out",
+    "variant",
+    "phase",
+    "n",
+    "ttft_s",
+    "dec_tps",
+    "agg_tps",
+    "dec_min",
+    "dec_max",
+    "ttft_min",
+    "ttft_max",
+    "cached",
+    "ttft_s_spread_pct",
+    "dec_tps_spread_pct",
+    "agg_tps_spread_pct",
+    "label",
+]
 CTX_METRICS = [  # (metric prefix, phase, field)
-    ("cold_ttft_s", "cold", "ttft_s"), ("warm_ttft_s", "warm", "ttft_s"), ("turn2_ttft_s", "turn2", "ttft_s"),
-    ("decode_cold", "cold", "dec_tps"), ("decode_warm", "warm", "dec_tps"), ("decode_turn2", "turn2", "dec_tps"),
+    ("cold_ttft_s", "cold", "ttft_s"),
+    ("warm_ttft_s", "warm", "ttft_s"),
+    ("turn2_ttft_s", "turn2", "ttft_s"),
+    ("decode_cold", "cold", "dec_tps"),
+    ("decode_warm", "warm", "dec_tps"),
+    ("decode_turn2", "turn2", "dec_tps"),
 ]
 
 
@@ -44,12 +70,19 @@ def engine_points(rows, engine):
     """History rows for one engine: one row per context point, one per concurrency point."""
     by_ctx = {}
     for r in rows:
-        if (r["engine"] != engine or r["conc"] != 1 or r["out"] != 512 or r["family"] not in ("core", "ctx")
-                or r["ctx"] not in CTX_K):
+        if (
+            r["engine"] != engine
+            or r["conc"] != 1
+            or r["out"] != 512
+            or r["family"] not in ("core", "ctx")
+            or r["ctx"] not in CTX_K
+        ):
             continue
         for prefix, phase, field in CTX_METRICS:
             if r["phase"] == phase and r.get(field) is not None:
-                by_ctx.setdefault(CTX_K[r["ctx"]], {})[f"{prefix}/{r['kind']}"] = r[field]
+                by_ctx.setdefault(CTX_K[r["ctx"]], {})[f"{prefix}/{r['kind']}"] = r[
+                    field
+                ]
     by_conc = {}
     for r in rows:
         if r["engine"] != engine or r["ctx"] != "1K" and r["phase"] != "mixed":
@@ -76,33 +109,59 @@ def rebuild_engine_runs(wandb, api, project, entity, group, rows, meta, prog):
         pts = engine_points(rows, eng)
         if not pts:
             continue
-        run = wandb.init(project=project, entity=entity, group=group, job_type="engine", name=eng,
-                         reinit="create_new", config={"engine": eng, **(meta["engines"].get(eng) or {})})
+        run = wandb.init(
+            project=project,
+            entity=entity,
+            group=group,
+            job_type="engine",
+            name=eng,
+            reinit="create_new",
+            config={"engine": eng, **(meta["engines"].get(eng) or {})},
+        )
         run.define_metric("context_k")
         run.define_metric("concurrency")
         for prefix, _, _ in CTX_METRICS:
             run.define_metric(f"{prefix}/*", step_metric="context_k")
-        for name in ("conc_agg_tps/*", "conc_slowest_ttft_s/*", "mixed_agg_tps", "mixed_long_ttft_s"):
+        for name in (
+            "conc_agg_tps/*",
+            "conc_slowest_ttft_s/*",
+            "mixed_agg_tps",
+            "mixed_long_ttft_s",
+        ):
             run.define_metric(name, step_metric="concurrency")
         for p in pts:
             run.log(p)
         done = sum(p["done"] for p in prog if p["engine"] == eng)
         planned = sum(p["planned"] for p in prog if p["engine"] == eng)
-        labels = sorted({r["label"] for r in rows if r["engine"] == eng and r.get("label")})
-        run.summary.update({"cells_done": done, "cells_planned": planned, "labels": "; ".join(labels)[:2000]})
+        labels = sorted(
+            {r["label"] for r in rows if r["engine"] == eng and r.get("label")}
+        )
+        run.summary.update(
+            {
+                "cells_done": done,
+                "cells_planned": planned,
+                "labels": "; ".join(labels)[:2000],
+            }
+        )
         run.finish()
 
 
 def log_progress(wandb, prun, rows, meta, prog):
     done = sum(p["done"] for p in prog)
     planned = sum(p["planned"] for p in prog) or 1
-    log = {"progress/cells_done": done, "progress/cells_planned": planned, "progress/pct": 100.0 * done / planned,
-           "progress/unsupported_cells": len(meta["unsupported"])}
+    log = {
+        "progress/cells_done": done,
+        "progress/cells_planned": planned,
+        "progress/pct": 100.0 * done / planned,
+        "progress/unsupported_cells": len(meta["unsupported"]),
+    }
     for b in ("B1", "B2"):
         bd = sum(p["done"] for p in prog if p["batch"] == b)
         bp = sum(p["planned"] for p in prog if p["batch"] == b) or 1
         log[f"progress/{b}_pct"] = 100.0 * bd / bp
-    log["cells"] = wandb.Table(columns=COLUMNS, data=[[r.get(c) for c in COLUMNS] for r in rows])
+    log["cells"] = wandb.Table(
+        columns=COLUMNS, data=[[r.get(c) for c in COLUMNS] for r in rows]
+    )
     prun.log(log)
 
 
@@ -136,18 +195,37 @@ def main() -> int:
     final = False
     while True:
         try:
-            sig = max((e.stat().st_mtime for d in os.scandir(a.raw) if d.is_dir() for e in os.scandir(d.path)),
-                      default=0)
+            sig = max(
+                (
+                    e.stat().st_mtime
+                    for d in os.scandir(a.raw)
+                    if d.is_dir()
+                    for e in os.scandir(d.path)
+                ),
+                default=0,
+            )
             if sig != last_sig or final:
                 rows, meta = fr.collect(a.raw)
                 prog = fr.progress(a.manifest, a.raw)
-                rebuild_engine_runs(wandb, api, a.project, entity, a.group, rows, meta, prog)
-                prun = wandb.init(project=a.project, entity=entity, group=a.group, job_type="progress",
-                                  name="progress", id=f"progress-{a.group}", resume="allow", reinit="create_new")
+                rebuild_engine_runs(
+                    wandb, api, a.project, entity, a.group, rows, meta, prog
+                )
+                prun = wandb.init(
+                    project=a.project,
+                    entity=entity,
+                    group=a.group,
+                    job_type="progress",
+                    name="progress",
+                    id=f"progress-{a.group}",
+                    resume="allow",
+                    reinit="create_new",
+                )
                 log_progress(wandb, prun, rows, meta, prog)
                 prun.finish()
                 last_sig = sig
-                print(f"{time.strftime('%H:%M:%S')} uploaded {len(rows)} rows", flush=True)
+                print(
+                    f"{time.strftime('%H:%M:%S')} uploaded {len(rows)} rows", flush=True
+                )
         except Exception as exc:  # noqa: BLE001 - keep streaming; a half-written cell file is retried next round
             print(f"round failed: {exc!r}", file=sys.stderr, flush=True)
         if a.once or final:

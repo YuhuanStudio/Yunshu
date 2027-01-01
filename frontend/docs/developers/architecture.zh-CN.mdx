@@ -1,90 +1,78 @@
 ---
 title: 架构
-description: 请求如何流经 gateway 与引擎、一条服务路径、前缀缓存、推测解码、batch-invariant kernel 与无损保证，以及受限解码。
+description: 仓库里有哪些包、彼此怎样分工，改东西时该看哪里。
 ---
 
-Yunshu 是针对 Apple Silicon 的单节点推理引擎。单一进程同时运行 FastAPI gateway 与以 MLX 为基础的引擎，并提供 OpenAI、Anthropic 与 Ollama 风格的 API。本页说明各部分如何组合，对象是会阅读或修改代码的人。这里只陈述代码实际做的事；可调整的行为请见[配置](/docs/guides/configuration)。
+要改代码就从这里开始。这一页说明哪个部分负责什么，各机制本身见[工作原理](/docs/internals/overview)。
 
-## 包结构
+## 进程
 
-仓库是扁平的 monorepo，Python 包都在 `python/` 底下。
-
-| 包 | 职责 |
-|---|---|
-| `yunshu_gateway` | FastAPI 应用程序。`routers/` 实作 OpenAI、Anthropic、Ollama、MCP、Realtime 与 Tavily 兼容接口；`schemas/` 放共用的请求范式；`server_tools/` 运行服务器端的网络搜索、抓取与 MCP connector；`middleware/` 有验证、指针、请求日志、速率限制、断线处理与 `x_yunshu` 扩充 |
-| `yunshu_engine` | 所有实际运行模型的部分：模态分派（LLM、VLM、OCR、ASR、TTS、图像、embeddings）、服务路径、采样与限制、推测解码、前缀缓存、Metal kernel（`kernels/`）以及配置注册表（`settings.py`） |
-| `yunshu_cli` | `yunshu` 命令：`serve`、`chat`、`launch`、`service`、`config`、`doctor`、`cache` 等 |
-
-## 从请求到 token
-
-```text
-client ── HTTP ──> middleware ──> router ──> engine dispatch
-                                              │
-                    ┌─────────────────────────┴───────────────────────┐
-                    │ batch runner: round driver rows                 │
-                    │ (every model, loaded through mlx-vlm)           │
-                    └─────────────────────────┬───────────────────────┘
-                                              ▼
-                              one MLX thread, one Metal stream
+```mermaid
+flowchart LR
+  C["客户端"] --> G["引擎进程：网关与 MLX 引擎"]
+  B["浏览器"] --> K["主控台进程"]
+  K --> G
 ```
 
-1. **中介层**验证 token 与具名 API 密钥、检查范围与配额、指定 `X-Request-Id` 并记录指标。本机操作者规则请见[验证](/docs/guides/auth-and-keys)。断线可短暂保留生成供相符重试接手；明确取消会立即停止。
-2. **Router** 依方言的 schema 验证请求本文，并加以范式（null 字段视为未配置，`guided_*` 与 `structured_outputs` 折叠成同一种限制形式，验证 tool choice），再转成一个内部的生成请求。
-3. **引擎分派** 查找模型（`ModelManager` 延迟加载模型、在内存压力下以 LRU 淘汰，也可以钉选模型），并把请求交给该类型的引擎。
-4. 引擎返回 token；gateway 再把它们转成方言的响应或流式，包括 usage、工具调用区块、推理内容拆分与附加的 `x_yunshu` 字段。
+引擎进程提供 API 并运行模型。主控台进程提供网页主控台，从不加载 MLX。
 
-## 一条服务路径
+## 包
 
-所有 GPU 工作都在**单一 MLX 线程**上进行：一个全域的单 worker executor 拥有线程本地的 Metal stream，每个引擎都把工作提交到那里。多模型服务因此是安全的，也是代码从不在 event loop 上直接操作 MLX 数组的原因。
+所有包都在 `python/` 下。
 
-### batch runner
+| 包 | 负责什么 |
+|---|---|
+| `yunshu_gateway` | HTTP、WebSocket 和 MCP |
+| `yunshu_engine` | 模型、缓存、解码、内存、设置 |
+| `yunshu_console` | 主控台进程 |
+| `yunshu_cli` | `yunshu` 命令 |
+| `yunshu_client` | 文本 WebSocket 客户端 |
+| `yunshu_common` | 网关与主控台共用的工具 |
+| `yunshu_verify` | 验证工具，不进 wheel |
 
-所有语言与视觉语言模型都在 `batch_runner.py` 的 round driver 执行，由 `runner_build.build_batch_runner` 建构。模型结构选择 packed Qwen3.5、packed Flash-Next、dense text 或 generic layer；每个请求是一列，纯文字与媒体共用同一路径。
+网页主控台的源码在 `frontend/`，这些文档在 `frontend/docs/`。
 
-- **连续批处理**，每个请求有自己的采样参数与种子（`RowSampler`）。预填一次只接纳一个请求，并与其他列的解码交错进行。
-- **前缀缓存（APC）**支持能快照、复制并还原每个组件的缓存计划，包含已支持的窗口与池化缓存，不按模型名称排除。媒体哈希也是键的一部分。请见[前缀缓存](/docs/internals/prefix-cache)。
-- **图像、音频与视频输入**由 runner 的媒体准备步骤处理。
-- **推测解码**支持已宣告的 packed MTP/DFlash 路径及符合资格、明确启用的 generic 或 dense 列。请见[推测解码](/docs/internals/speculative-decoding)。
-- VLM 不接受 LoRA 转接器与自定义 logits processor。
+## 网关内部
 
-Runner 只产出 token id。解码成文本、stop 字符串、思考状态与交给 HTTP 层的传递都留在 `Engine`，所以每条文本路径报告结果的方式一致。
+- `routers/`：各种 API 接口。
+- `wire/parsers/` 把各家格式的请求转成同一种内部结构，`wire/encoders/` 把引擎输出转回去。
+- `middleware/`：认证、限制、指标和断连处理。
+- `server_tools/`：在服务器端运行网页搜索、抓取和 MCP 连接器。
+- `sandbox/`：[代码执行](/docs/internals/code-execution-sandbox)。
+- `realtime/`：语音与实时会话。
 
-### 每个请求的状态
+## 引擎内部
 
-- **采样器**：温度、top-p、top-k、min-p、惩罚项、logit bias 与种子都是逐请求应用。使用推测解码的采样请求会抽取以位置为键的噪声，让结果不依赖哪些 token 被起草。
-- **Stop 与推理状态**：每个请求各自处理。stop 保留缓冲会先扣住流式尾端可能是 stop 字符串开头的部分，所以 stop 序列横跨 token 边界时也不会漏出前缀；推理解析器负责把推理内容和回答分开。
-- **Detokenizer**：每个请求有自己的流式 detokenizer。Detokenizer 从不放进池中重复使用，因为 reset 可能泄漏字节缓冲区。
+| 部分 | 位置 |
+|---|---|
+| 模型加载与卸载 | `model_manager.py` |
+| 单个文本或视觉模型 | `engine.py`、`engine_*.py` |
+| 接收与交付 | `batch_runner.py`、`runner_build.py` |
+| 解码中的 row | `round_driver/` |
+| 各家族专属代码 | `arch/` |
+| 共用的优化组件 | `blocks/` |
+| Metal 内核 | `kernels/` |
+| 前缀缓存 | `apc_manager.py`、`apc_storage.py`、`apc/` |
+| 内存 | `memory_ledger.py`、`memory_admission.py` |
 
-## 前缀缓存
+语音合成、转录、图片、嵌入等模态各有自己的引擎，与上述部分并列，共用模型管理器、内存账本和 MLX 线程。
 
-共用 runner 在前缀相符时重用缓存。缓存组件可精确快照与还原时，APC 存储提示检查点，支持的窗口与池化缓存也包含在内。默认 `YUNSHU_NEXT_TURN_PREFILL=decode` 另外重用回复的解码缓存，数值可能不同于冷重算。保证范围请见[前缀缓存](/docs/internals/prefix-cache)。
+## 代码遵守的规则
 
-## 推测解码
+- **只有一个 MLX 线程。** 所有 GPU 工作交给单一 worker（`mlx_executor.py`），路由通过 `engine_work.py` 提交。事件循环从不碰 MLX 数组。
+- **文本和视觉模型只有一条服务路径**：round driver 的 row。
+- **家族声明能力，driver 查询。** `arch/` 包在 manifest 里写明支持什么，driver 读它，不看模型名称。
+- **设置必须登记。** 每个 `YUNSHU_*` 设置都声明在 `settings.py` 里，用 `settings.get(...)` 读取。
 
-对 batch runner 上的 Qwen3.5 家族（model type 为 `qwen3_5`、`qwen3_6`、`qwen3_5_moe`，以及 Qwen4 的 `qwen4_moe` 与 `qwen4_exp`），解码可以先起草数个 token，再用一次前向传递验证：
+取值优先级：`yunshu serve` 的参数与 `--set`、环境变量、配置文件（`~/.yunshu/config.toml`）、默认值。
 
-- **MTP**：使用检查点自带的 multi-token-prediction head 起草。这是默认（`YUNSHU_MTP`），默认区块大小为 6 个 token（Qwen4 为 2 个）（`YUNSHU_MTP_BLOCK_SIZE`）。
-- **DFlash**：使用外部的 block-diffusion 起草器。`YUNSHU_DRAFT` 可指向起草器目录、强制使用 `mtp`，或设为 `off` 关闭起草；未配置时，会使用在模型目录或 Hugging Face 缓存中找到的相符起草器。
+## 从哪里入手
 
-Packed 列并行执行推测解码；generic 与 dense layer 可使用符合资格、明确启用的草稿，取决于缓存与处理器契约。
+| 想改什么 | 看哪里 |
+|---|---|
+| API 字段 | 该格式的路由与解析器 |
+| 采样规则或约束 | `engine.py`、`sampler_math.py`、`grammar_constraint.py` |
+| 新的模型家族 | `arch/registry.py` 和现有的 `arch/` 包 |
+| 调度 | [Round driver](/docs/developers/round-driver)、[请求类别](/docs/developers/request-classes) |
 
-### Batch-invariant kernel 与无损保证
-
-Yunshu 做出的保证是：**打开推测解码时，贪婪（greedy）输出与同一个引擎关闭推测解码时 token 完全相同。** 为此，目标模型在解码（一列）与验证（数列）时的每个矩阵乘法，都通过同一个 kernel，其每一列的结果不依赖有几列共用这次调用；注意力与 GatedDeltaNet 的验证路径相对于单列解码是位精确的。只有引擎标记为目标的模块会被改道，起草模型保留原本的 kernel；预填区块也维持原本的 kernel。
-
-这个保证没有说的是：输出不需要与原生 MLX 的单列解码位相同。不同的归约顺序会让 logits 产生舍入级别的差异，这种漂移是预期内的。Kernel 是在运行期编译的 Metal kernel（`mx.fast.metal_kernel`），放在 `python/yunshu_engine/kernels/`；其中一部分是从其他项目 vendor 或衍生而来，记录在[上游追踪](/docs/developers/upstream-tracking)。只有在同一个检查点的端到端比较显示确实有收益、且输出相同（或在容差内）时，才会采用自定义 kernel；见[验证](/docs/developers/verification)。
-
-## 受限解码
-
-`response_format`、`grammar`、`guided_*` 与强制的 `tool_choice` 会转成一个限制对象。每一步采样器都会屏蔽限制不接受的 token。JSON schema 与 `json_object` 默认使用 `llguidance` matcher，或内置的状态机（`YUNSHU_JSON_SCHEMA_ENGINE`）；正则表达式与 choice 由内置引擎编译；上下文无关文法使用 `llguidance`。屏蔽使用施加在 logits 上的 llguidance token 掩码，另有选用的 jump-forward 解码（`YUNSHU_JUMP_FORWARD`）。无效的限制会在生成前以 `400` 拒绝。见[结构化输出](/docs/guides/structured-output)。
-
-## 配置
-
-每个 `YUNSHU_*` 配置都登录在 `python/yunshu_engine/settings.py`，有类型、默认值、说明与分组，并通过 `settings.get(...)` 读取；代码从不用 `os.environ` 读取它们（由单元测试强制）。值的来源依优先级为：命令行（`--set`）、环境变量、`~/.yunshu/config.toml`、登录的默认值；`yunshu config` 会显示生效的值与其来源。添加配置的规则见[贡献指南](/docs/developers/contributing)。
-
-## 相关页面
-
-- [提示词缓存](/docs/guides/prompt-caching)
-- [结构化输出](/docs/guides/structured-output)
-- [贡献指南](/docs/developers/contributing)
-- [验证](/docs/developers/verification)
+提交修改前，请看[参与贡献](/docs/developers/contributing)和[验证](/docs/developers/verification)。

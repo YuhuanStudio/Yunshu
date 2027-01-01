@@ -1,133 +1,81 @@
 ---
 title: OCR
-description: POST /v1/ocr turns an uploaded image into text with an OCR model or, when none is loaded, any loaded vision-language model.
+description: Read the text in a picture with one request.
 ---
 
-`POST /v1/ocr` is a Yunshu route, not part of the OpenAI API. It takes one image upload and returns the text read from it. The same route backs `yunshu ocr` and the console's "Image to text" dialog.
+`POST /v1/ocr` reads the text in a picture and returns it. It is a Yunshu route, not part of the OpenAI API.
+
+You need an OCR model such as GLM-OCR, or any model that can see pictures. Keys work as on [every route](/docs/api/overview).
 
 <Endpoint method="POST" path="/v1/ocr" />
 
-<Callout type="info">
-Authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key exists. With API keys, the key needs inference permission and access to the model that ends up serving the request.
-</Callout>
-
-## Request
-
-`multipart/form-data`.
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `file` | file | yes | The image, at most 10 MB. The upload is verified with Pillow; a file that is not an image returns `400`. PNG, JPEG, WebP, TIFF and BMP are read. |
-| `model` | string | no | Id of an OCR model or a vision-language model. Empty means the first loaded OCR model. |
-| `task` | string | no | `text` (default), `formula` or `table`. Selects the recognition prompt (`Text Recognition:`, `Formula Recognition:`, `Table Recognition:`); an unknown value behaves like `text`. |
-| `language` | string | no | A hint that steers the output language ("Respond in ..."). No language detection is performed. |
-
-## How the model is chosen
-
-1. A loaded OCR-type model is used first: the one named by `model`, or the first loaded one when `model` is empty. If `model` names an OCR model that is registered but not loaded, the model manager tries to load it.
-2. Otherwise the request falls back to a loaded vision-language model, the one named by `model` if it is a loaded VLM, else any loaded VLM. The image is sent with the task prompt plus "Extract all text from this image verbatim", greedy (`temperature` 0) and at most 2048 new tokens. The OCR engine path allows 4096.
-3. With neither, the server returns `503`.
-
-The key's model scope is checked again against the model that was actually resolved, so a model-scoped key cannot reach another model by leaving `model` empty.
-
-## Response
-
-```json
-{
-  "text": "Invoice 2026-001\nTotal: 120.00",
-  "model": "mlx-community/GLM-OCR-bf16",
-  "confidence": null,
-  "language": null,
-  "task": "text",
-  "prompt_tokens": 312,
-  "completion_tokens": 18,
-  "usage": {
-    "prompt_tokens": 312,
-    "completion_tokens": 18,
-    "total_tokens": 330,
-    "image_tokens": 290
-  }
-}
-```
-
-| Field | Description |
-| --- | --- |
-| `text` | The extracted text. It can be empty when the model reads nothing. |
-| `model` | The id of the model that served the request. |
-| `confidence` | Always `null`: neither path produces a confidence score, and Yunshu does not invent one. |
-| `language` | Your `language` hint on the VLM fallback; `null` on the OCR engine path. No detection is done. |
-| `task` | Echo of the request's `task`. |
-| `prompt_tokens`, `completion_tokens`, `usage` | Token counts. `usage.image_tokens` is the image's share; on the VLM fallback it is estimated from the image size and the vision config when the engine does not report it. |
-
-The response has no text boxes or positions: it is the text only.
-
-## Examples
-
-<Tabs items={["curl", "Python", "CLI"]}>
-<Tab value="curl">
+## Try it
 
 ```bash
 curl http://localhost:8000/v1/ocr \
   -F file=@receipt.png \
-  -F task=text \
-  -F language="English"
+  -F model=mlx-community/GLM-OCR-bf16
 ```
 
-</Tab>
-<Tab value="Python">
+```json
+{ "text": "Invoice 2026-001\nTotal: 120.00", "finish_reason": "stop", "model": "mlx-community/GLM-OCR-bf16",
+  "confidence": null, "language": null, "task": "text", "prompt_tokens": 312, "completion_tokens": 18,
+  "usage": { "prompt_tokens": 312, "completion_tokens": 18, "total_tokens": 330, "image_tokens": 290 } }
+```
+
+## Send a picture
+
+The request is `multipart/form-data`.
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `file` | file | required | PNG, JPEG, WebP, TIFF or BMP, up to 10 MB. |
+| `model` | string | first loaded | An OCR model, or a model that sees pictures. |
+| `task` | string | `text` | `text`, `formula` or `table`. Other values count as `text`. |
+| `language` | string | none | Asks the model to answer in this language. |
+
+The server picks the model like this:
+
+1. An OCR model that is loaded, or that `model` names.
+2. Otherwise a loaded model that sees pictures.
+3. With neither, the answer is `503`.
+
+The same from Python:
 
 ```python
 import requests
 
 with open("receipt.png", "rb") as f:
-    r = requests.post(
-        "http://localhost:8000/v1/ocr",
-        files={"file": ("receipt.png", f, "image/png")},
-        data={"model": "", "task": "text"},
-        timeout=180,
-    )
+    r = requests.post("http://localhost:8000/v1/ocr", files={"file": f}, data={"task": "table"}, timeout=300)
 r.raise_for_status()
 print(r.json()["text"])
 ```
 
-</Tab>
-<Tab value="CLI">
+## What you get back
 
-```bash
-yunshu ocr page.png
-```
+- `text`: the words in the picture. It can be empty. There are no positions or boxes.
+- `finish_reason`: `length` means the text was cut at the token limit. The limit is 4096 tokens for an OCR model and 2048 for other models.
+- `model`: the model that did the work.
+- `confidence`: always `null` with these models.
+- `language`: your `language` value. No detection is done.
+- `task`: your `task` value.
+- `prompt_tokens`, `completion_tokens` and `usage`: token counts. `usage.image_tokens` is the picture's share.
 
-</Tab>
-</Tabs>
+There is no streaming. Closing the connection cancels the work.
 
-## Cancellation
-
-The request is registered with the request tracker and is cancelled when the client disconnects, or by `POST /v1/cancel` (see [Extensions](/docs/api/extensions)). On the OCR engine path the generation call itself runs to its token limit; the handler returns promptly and the result is discarded. On the VLM fallback the generation stops between decode steps.
+On macOS you can set `YUNSHU_AUX_PLACEMENT=ocr=ane` to use Apple's built-in text recognition instead of a model. It reads plain text only.
 
 ## Errors
 
 | Status | When |
 | --- | --- |
-| `400` | The upload is not an image the server can read. |
-| `401`, `403` | Missing or invalid credentials, or the key may not infer or may not use the resolved model. |
-| `413` | The image is larger than 10 MB. |
-| `503` | No OCR model and no vision-language model is loaded. |
-| `507` | Out of GPU memory. |
-| `500` | Extraction failed; the server log has the cause. |
+| `400` | The upload is not a picture the server can read. |
+| `413` | The picture is over 10 MB. |
+| `503` | No model that can read pictures is loaded, or loading failed. |
+| `507` | Not enough memory. |
+| `500` | Reading failed. The server log says why. |
 
-## Support
+## Next
 
-| Feature | Status |
-| --- | --- |
-| Text, formula and table tasks | <Support status="extension">Yunshu extension</Support> |
-| Vision-language model fallback | <Support status="supported">supported</Support> |
-| Apple Vision engine | <Support status="extension">opt-in with `YUNSHU_AUX_PLACEMENT=ocr=ane` (or `ocr=cpu`): a different, plain-text-only OCR (no formula or table tasks) that leaves the GPU free</Support> |
-| Confidence scores | <Support status="unsupported">always null</Support> |
-| Text positions or boxes | <Support status="unsupported">text only</Support> |
-| PDF input | <Support status="unsupported">images only</Support> |
-
-## Related
-
-- [Images](/docs/api/images) for image generation, edits and variations.
-- [Multimodal](/docs/guides/multimodal) for which routes serve which input.
-- [Console](/docs/getting-started/console) for the "Image to text" dialog.
+- [Chat completions](/docs/api/chat-completions) to ask questions about a picture.
+- [Files](/docs/api/files)

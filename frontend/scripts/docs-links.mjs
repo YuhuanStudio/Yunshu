@@ -1,8 +1,8 @@
 // Source-level link check for frontend/docs: every `/docs/<slug>` link (markdown or href=) must name
 // an existing page, and every `#anchor` (own page or `/docs/<slug>#anchor`) a heading of that page in
 // the page's own locale. Usage: node scripts/docs-links.mjs   (also run by tests/docs.test.ts)
-import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import {
   DOCS_DIR,
   LOCALES,
@@ -49,6 +49,14 @@ export function checkLinks(dir = DOCS_DIR) {
       if (path) {
         const dm = /^\/docs\/?(.*?)\/?$/.exec(path.split("?")[0]);
         if (!dm) {
+          // a picture beside the pages: bundled with them, so the file must be there
+          if (
+            /^\.\.?\/.+\.(png|jpe?g|webp|svg)$/.test(path) &&
+            existsSync(join(dirname(f.file), path))
+          ) {
+            checked++;
+            continue;
+          }
           broken.push(`${relative(dir, f.file)}: ${href} -> not a /docs link`);
           continue;
         }

@@ -1,91 +1,57 @@
 ---
 title: Constrained decoding
-description: How JSON schema, regex, choice, grammar and tool-call constraints are enforced token by token, the two engines behind them, and how they interact with speculative decoding.
+description: How Yunshu makes a reply follow a JSON schema, a pattern, a list of choices or a grammar.
 ---
 
-Constrained decoding makes the model's output follow a format by masking the next-token choice at every step. This page explains how Yunshu does it, for people who read or change the code. For the request fields and examples, see [Structured output](/docs/guides/structured-output).
+Asking a model for JSON in the prompt does not guarantee JSON. Constrained decoding does: before each token is chosen, every token that would break the format is ruled out. For the request fields and examples, see [Structured output](/docs/guides/structured-output).
 
-## What it does
-
-A constraint is a small state machine that, given the tokens generated so far, says which tokens may come next. The sampler sets every other token's logit to negative infinity before choosing. The supported constraint kinds are:
-
-| Kind | Request form | Implementation |
-|---|---|---|
-| JSON schema / `json_object` | `response_format`, `guided_json`, `structured_outputs` | llguidance by default, the in-house state machine as the alternative (`YUNSHU_JSON_SCHEMA_ENGINE`) |
-| Regex | `guided_regex` | `RegexConstraint`, an in-house character DFA over a documented regex subset |
-| Choice | `guided_choice` | `ChoiceConstraint`, a trie over the strings |
-| Context-free grammar | `grammar` (Lark syntax) | `CfgGrammarConstraint` on llguidance |
-| Structural tags | `response_format.type = structural_tag` | llguidance, free text until a trigger |
-| Tool calls | `tools` with `tool_choice` | `ToolCallGuide` (see [Tool-call parsing](/docs/internals/tool-call-parsing)) |
-
-`ConstraintFactory.create` maps a grammar type to the constraint object. All constraints share one interface: `advance`, `get_allowed_tokens`, `is_done` and `reset`.
-
-## Why
-
-Two engines exist because they trade differently. The llguidance engine is a native Earley/lexer parser: the registry records about 0.25 ms median per-token mask on a 248K vocabulary, properties come out in schema order, and forced literals use canonical tokenization. The in-house Python state machine is slower (about 3 ms median in the registry text), accepts any property order, and is the fallback when llguidance cannot compile a schema or cannot bind a tokenizer (it needs a Hugging Face fast tokenizer). A schema that neither engine can enforce is rejected up front rather than half-applied (`build_json_constraint`, `validate_constraint_spec`).
-
-The batch runner works on bitmasks natively: `ConstraintGuide` wraps a serial `ConstraintProcessor` and exposes `mask()` as a packed int32 bitmask, which llguidance fills directly.
+## How one step works
 
 ```mermaid
-flowchart TD
-    A["Request constraint"] --> B["prepare_constraint: compile off the event loop"]
-    B --> C{"Kind"}
-    C -->|"json schema"| D["llguidance, else in-house"]
-    C -->|"regex or choice"| E["in-house RegexConstraint or ChoiceConstraint"]
-    C -->|"grammar or structural tag"| F["llguidance"]
-    D --> G["Per request matcher state"]
-    E --> G
-    F --> G
-    G --> H["Token mask at each step"]
-    H --> I["Sample from allowed tokens"]
-    I --> J["Advance matcher with the token"]
-    J --> H
+flowchart LR
+  A["Model scores every token"] --> B["Constraint marks the allowed ones"]
+  B --> C["Others are set to minus infinity"]
+  C --> D["Sample one token"]
+  D --> E["Constraint advances"]
+  E --> A
 ```
 
-## Compilation and admission
+## What each kind of constraint uses
 
-`prepare_constraint` (`yunshu_engine/grammar_compile.py`) compiles and validates a constraint off the event loop before the request is admitted: at most 32 queued submissions per event loop and two active CPU workers. Compiled artifacts live in a bounded LRU `ArtifactCache` with single-flight construction; failed artifacts are never retained and oversized inputs bypass retention. Mutable matchers always belong to one request, never to the cache. Cancellation never exposes a half-built artifact.
+| Request | Enforced by |
+|---|---|
+| JSON schema, `json_object` | llguidance, or Yunshu's own state machine |
+| `guided_regex` | Yunshu's own matcher, for a subset of regex |
+| `guided_choice` | Yunshu's own matcher |
+| `grammar` (Lark) | llguidance |
+| `structural_tag` | llguidance, free text until a trigger |
+| `tools` with a forced `tool_choice` | A grammar built from your tools |
 
-## Interaction with speculation
+llguidance is a fast parsing library. It writes properties in schema order. Set `YUNSHU_JSON_SCHEMA_ENGINE=inhouse` to use Yunshu's state machine instead, which accepts any property order and is slower. Yunshu also falls back to it when llguidance cannot compile a schema.
 
-On the Qwen3.5 packed rows (MTP and DFlash) the same constraint object serves both the serial path and the verifier. `yunshu_engine/constrained_spec.py` provides this:
+## Tools
 
-- **Transactions.** `ConstraintGuide.checkpoint`, `feed` and `restore` let the verifier walk a window of drafted tokens, build one mask per position with `plan(drafts, n_pos)`, and then roll back. Walking proposals never changes the committed grammar state.
-- **Forced tokens.** `forced_tokens` jumps only over positions whose mask has a single legal token. The module notes that forced bytes can have several BPE tokenizations, so llguidance's byte fast-forward alone would not be token-exact.
-- **Arithmetic.** A response-format or logprob row verifies with serial one-row arithmetic (`exact_verify`) so a constrained request decodes the same tokens with speculation on or off. A request whose only guide is a tool-call guide (`invariant_guide`) keeps the batch-invariant kernels: free text under it is unmasked, and inside a call the mask only restricts the argmax of a row whose logits the invariant kernels already make equal.
-- **Dead ends.** An empty allowed set is never answered with the unconstrained argmax. At an accepting state the normalised EOS ids are legal; if nothing is legal, `ConstrainedDecodingError` fails the request closed.
+With `tool_choice` set to `required` or a named function, the reply must be that call, with arguments that fit its schema. With `auto`, generation is not constrained. See [Tool-call parsing](/docs/internals/tool-call-parsing).
 
-## Jump-forward and tool grammar
+A forced choice fails with an error when no grammar can be built for the model and schema. It is never silently relaxed.
 
-- `YUNSHU_JUMP_FORWARD` (off): for greedy JSON-schema generation on the text path, tokens the grammar forces are emitted without a forward pass. The code turns it off for LoRA, cancel events, logit bias, suppressed tokens, `min_tokens`, logprobs, sampling and regex/choice/grammar constraints, so those requests use the normal constrained decode.
+Tools can be combined with a JSON schema response format. A regex, choice or grammar next to tools is rejected, as is a structural tag with a forced choice.
 
-## Guarantees
+## When it cannot be met
 
-- A constrained output is accepted by the constraint, or the request fails; an empty allowed set is never papered over with the unconstrained argmax.
-- Speculation on and off give the same tokens for constrained requests (serial verify arithmetic), apart from tool-call-guide-only requests, which keep the invariant arithmetic by design.
-- The mask never removes a valid continuation, so constraints do not change what a model would validly have written.
-- A parsed tool call is not a strict-schema proof when a grammar and tokenizer combination is unsupported and the unconstrained fallback runs.
+- A constraint that cannot be compiled is a `400` before generation starts.
+- If no token at all can continue the output, that request fails. Other requests in the same batch continue.
 
-## Knobs
+A reply cut off by `max_tokens` can still be incomplete JSON. Check `finish_reason`.
 
-| Setting | Default | Effect |
-|---|---|---|
-| `YUNSHU_JSON_SCHEMA_ENGINE` | `llguidance` | Preferred engine for JSON schema and `json_object`; `inhouse` selects the Python state machine |
-| `YUNSHU_JUMP_FORWARD` | off | Text engine: emit grammar-forced tokens without a forward pass |
+## Speed
 
-## Limits
+Compiling happens off the event loop, and compiled forms are reused. Each request keeps its own position in the grammar.
 
-- Regex support is a subset; `UnsupportedRegexError` names what is outside it. Context-free grammars need llguidance.
-- A schema neither engine can enforce is rejected, not approximated.
-- With `tool_choice: "auto"`, tools combine with a JSON schema; a regex, choice or context-free grammar next to tools is rejected, and so is a structural tag with a forced tool choice.
-- Constraints add per-token CPU work. They are not free on small models.
+Constrained requests can draft with a [speculative decoder](/docs/internals/speculative-decoding) when they use a response format or tool grammar and no logprobs. Other constrained requests decode one token at a time.
 
-## How to verify
+`YUNSHU_JUMP_FORWARD=1` (off by default) writes tokens the grammar leaves no choice about in one pass. Rounding can then differ on some models.
 
-```bash
-uv run pytest tests/unit/test_grammar_constraint.py tests/unit/test_json_schema_llguidance.py \
-  tests/unit/test_constrained_spec.py tests/unit/test_grammar_constraint.py \
-  tests/unit/test_constraint_mask_count.py tests/unit/test_structural_tag.py -q
-```
+## Where the code is
 
-The `toolparse` suite of the verify tool checks forced, streaming and lazy structural-tag output over real HTTP (see [Verification](/docs/developers/verification)).
+`grammar_compile.py` compiles, `json_schema.py` and `grammar_constraint.py` hold the matchers, `tool_call_grammar.py` the tool grammar, and `constrained_spec.py` the link to drafting.

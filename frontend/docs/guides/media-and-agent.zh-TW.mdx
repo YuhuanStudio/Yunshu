@@ -1,20 +1,60 @@
 ---
-title: 影片、圖片與代理頁
-description: 影片生成、Qwen-Image-2.1、主控台的程式代理與入門模型。
+title: 影片
+description: 用 MiniMax-H3 模型，在自己的 Mac 上依描述做出有聲音的短片。
 ---
 
-## 影片生成
+Yunshu 可以依一段描述做出有立體聲的短片。需要 MiniMax-H3 模型，它很大，每支影片要等幾分鐘。
 
-Yunshu 以 OpenAI Videos API 服務 MiniMax-H3 文字生成影片（含立體聲）：`POST /v1/videos`，再查 `GET /v1/videos/{id}` 直到 `completed`，最後取 `GET /v1/videos/{id}/content`。權重採 MiniMax H3 Community License，授權不含部分國家地區，並對營運者有額外義務：提供服務前請先閱讀。權重與授權：[影片指南](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VIDEO.md)。
+<Callout type="warn">
+權重採用 [MiniMax H3 Community License](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VIDEO.md#licence-read-this-before-you-serve-it)，不是開源授權。授權地區不含歐盟、英國、南韓和美國；讓別人使用你的伺服器還有額外義務。下載前請先讀過。
+</Callout>
 
-## Qwen-Image-2.1
+## 取得模型
 
-安裝 `imagegen` 額外套件，再執行 `yunshu install imagegen`。此模型服務 `/v1/images/generations` 與 `/v1/images/edits`（最多 10 張參考圖，可要求透明 PNG）。權重採 Qwen Research License（商業使用需另外授權）。詳情：[圖片指南](https://github.com/YuhuanStudio/Yunshu/blob/main/frontend/docs/guides/pictures.mdx)。
+檔案約 73 GB。Yunshu 一次只載入一個大部分，最大的約 30 GB。
 
-## 代理頁
+```bash
+uv tool install "yunshu[audio]" --python 3.13
+hf download appautomaton/minimax-h3-base-8bit-mlx --local-dir ~/.yunshu/models/MiniMax-H3 \
+  mlx-8bit/dit_fl2va_a8g32.safetensors mlx-8bit/te_qwen3vl_a8g32.safetensors \
+  bf16/vae/minimax_h3_video_vae_fp16.safetensors bf16/vae/minimax_h3_audio_vae_fp32.safetensors \
+  tokenizer/tokenizer.json
+yunshu serve -m ~/.yunshu/models/MiniMax-H3
+```
 
-主控台的代理頁在專案資料夾裡執行你自己安裝的程式代理，使用你自己的伺服器，寫入或執行前會先詢問。見[主控台裡的代理](/docs/guides/console-agent)。
+要用比較快的 **Turbo**，再下載它的 adapter：
 
-## 入門模型
+```bash
+hf download larryvrh/MiniMax-H3-Turbo-Lora minimax_h3_turbo_v4_step600_ema.safetensors \
+  --local-dir ~/.yunshu/models/MiniMax-H3/adapters/minimax-h3-turbo
+```
 
-`yunshu model starters` 列出通過實機伺服器檢查的模型，並指出哪些放得進這台 Mac 的記憶體。
+## 在主控台做影片
+
+1. 打開 **生成**，選 **影片**。
+2. 描述畫面，以及想聽到的聲音。
+3. 選長度（5 到 15 秒）和尺寸。
+4. 按 **產生影片**。
+
+工作會顯示進度，離開頁面也會繼續做。一次做一支，其他的排隊。把鏡頭和聲音寫清楚的長描述，效果比一句話好。
+
+**Turbo 模式** 的運算量大約只有八分之一，畫質較差。**可以等** 讓聊天和其他請求先做。
+
+## 用程式做影片
+
+```bash
+curl http://127.0.0.1:8000/v1/videos -H "Content-Type: application/json" -d '{
+  "model": "MiniMax-H3",
+  "prompt": "一隻紅狐狸走過松林裡的新雪，腳步沙沙作響。",
+  "seconds": "5", "size": "768x448"}'
+```
+
+回應裡有 `id` 和 `"status": "queued"`。反覆請求 `GET /v1/videos/{id}` 直到狀態是 `completed`，再下載 `GET /v1/videos/{id}/content`。對 `/v1/videos/{id}` 送 `DELETE` 會停止並刪除它。
+
+引擎重新啟動後，完成的影片會遺失，而且只保留最近 20 支。不支援用圖片生成影片。
+
+## 下一步
+
+- [生成](/docs/guides/studio)
+- [圖片](/docs/guides/pictures)
+- [主控台裡的代理](/docs/guides/console-agent)

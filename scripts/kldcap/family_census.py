@@ -57,19 +57,45 @@ def main(argv: list[str]) -> int:
 
     found = families(argv)
     if not found:
-        print("no tiny checkpoint is built here (python -m yunshu_verify.tinyckpt build ARCH)", file=sys.stderr)
+        print(
+            "no tiny checkpoint is built here (python -m yunshu_verify.tinyckpt build ARCH)",
+            file=sys.stderr,
+        )
         return 2
     from yunshu_verify import paths
 
-    env = {**os.environ, "GPUQ_DIR": os.environ.get("GPUQ_DIR") or paths.GPUQ_DIR_DEFAULT}
+    env = {
+        **os.environ,
+        "GPUQ_DIR": os.environ.get("GPUQ_DIR") or paths.GPUQ_DIR_DEFAULT,
+    }
     probe_env = f"PYTHONPATH={ROOT / 'python'}:{ROOT}:{ROOT / 'scripts'}"
     jobs = {
         name: subprocess.Popen(
             [
-                str(ROOT / "scripts" / "dev" / "gpuq"), "run", "--label", f"kld-capture-family-{name}", "--short", "--priority", "5", "--mem-gb", "16", "--timeout", "9", "--",
-                "env", probe_env, sys.executable, "-m", "kldcap.family_probe", str(tinyckpt.resolve(f"tiny://{name}")),
+                str(ROOT / "scripts" / "dev" / "gpuq"),
+                "run",
+                "--label",
+                f"kld-capture-family-{name}",
+                "--short",
+                "--priority",
+                "5",
+                "--mem-gb",
+                "16",
+                "--timeout",
+                "9",
+                "--",
+                "env",
+                probe_env,
+                sys.executable,
+                "-m",
+                "kldcap.family_probe",
+                str(tinyckpt.resolve(f"tiny://{name}")),
             ],
-            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
         for name in found
     }
@@ -84,7 +110,9 @@ def main(argv: list[str]) -> int:
             continue
         ok, got = judge(out, proc.returncode)
         bad += not ok
-        print(f"{name:18} {'ok  ' if ok else 'FAIL'} {json.dumps(got) if isinstance(got, dict) else got}")
+        print(
+            f"{name:18} {'ok  ' if ok else 'FAIL'} {json.dumps(got) if isinstance(got, dict) else got}"
+        )
     return 1 if bad else 0
 
 

@@ -16,8 +16,10 @@ from pathlib import Path
 # v2 did not count executed standard fp32 SDPA reference calls for Qwen3.5.
 TOOL_VERSION = "3"
 import sys
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 CACHE_ROOT = host.KLD_CACHE
 NOISE_FILE = Path(__file__).with_name("noise.json")
 DEFAULT_EPS = 0.002
@@ -63,7 +65,9 @@ def missing_windows(directory: Path, manifest: dict) -> list[str]:
     ]
 
 
-def load_arm(directory: Path, manifest: dict, decode_steps: int = 0, any_tokenizer: bool = False) -> dict:
+def load_arm(
+    directory: Path, manifest: dict, decode_steps: int = 0, any_tokenizer: bool = False
+) -> dict:
     """Every manifest window of an arm; fails closed on a missing or malformed window (numpy: run under the
     engine interpreter, see analyze.py; yv itself runs on the system python). ``any_tokenizer``: the manifest's window sizes are those of the
     Flash-Next tokenizer; a model with another tokenizer (a dense qwen2.5 read 8428 positions for an 8192-token window) is held to the
@@ -85,13 +89,17 @@ def load_arm(directory: Path, manifest: dict, decode_steps: int = 0, any_tokeniz
                 z["tokens"],
                 int(z["ref_calls"]) if "ref_calls" in z.files else None,
             )
-            if "gdn_exact_calls" in z.files:  # hybrid reference window: GDN layers that ran the exact recurrence
+            if (
+                "gdn_exact_calls" in z.files
+            ):  # hybrid reference window: GDN layers that ran the exact recurrence
                 window.gdn_calls = int(z["gdn_exact_calls"])
         window.check()
         want = (
             decode_steps or w["tokens"]
         )  # a decode window has exactly its forced steps
-        if not any_tokenizer and abs(window.ids.shape[0] - want) > (0 if decode_steps else POSITION_SLACK):
+        if not any_tokenizer and abs(window.ids.shape[0] - want) > (
+            0 if decode_steps else POSITION_SLACK
+        ):
             raise RuntimeError(
                 f"{w['id']}: {window.ids.shape[0]} positions, expected {want}"
             )
@@ -126,7 +134,9 @@ def ref_engagement(ref: dict) -> int:
         )
     no_gdn = [i for i, w in ref.items() if getattr(w, "gdn_calls", 1) == 0]
     if no_gdn:  # the reference would inherit the served tree's GatedDeltaNet (PM-KLDREF-INHERIT)
-        raise RuntimeError(f"ref not engaged: the exact GatedDeltaNet recurrence never ran in windows {no_gdn[:5]}")
+        raise RuntimeError(
+            f"ref not engaged: the exact GatedDeltaNet recurrence never ran in windows {no_gdn[:5]}"
+        )
     return sum(w.ref_calls for w in ref.values())
 
 

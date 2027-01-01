@@ -1,86 +1,75 @@
 ---
 title: 推测解码
-description: 云枢如何以 DFlash2 或 MTP head 每步起草并验证多个 token、为什么开关推测时 greedy 输出相同，以及哪些模型与请求会参与。
+description: Yunshu 怎样一次猜好几个 token 再让模型一遍检查完，以及哪些模型和请求会用到。
 ---
 
-推测解码先以低成本起草若干 token，再用目标模型的一次前向传播验证。云枢用它让解码更快，且不改变输出。
+模型每跑一遍只写出一个 token。推测解码让一个便宜的方法先猜接下来几个 token，再由模型一遍全部检查。和模型自己会写的一致的部分保留下来，其余丢掉。容易猜的内容因此写得更快。
 
-## 它做什么
+猜错只是浪费时间，任何 token 都不由猜测决定。
 
-对于 **batch runner 上的 Qwen3.5 系列**（manifest 声明了 drafter 的架构，`registry.is_spec_model_type`：`qwen3_5`、`qwen3_6`、`qwen3_5_moe`、`qwen4_exp`），`spec_select.choose` 按下列顺序挑选 drafter：
-
-1. `YUNSHU_DRAFT`：drafter 目录、`mtp`（强制使用 checkpoint 的 MTP head）或 `off`（禁用起草）。
-2. 否则，在 models 目录或 Hugging Face 缓存中找到、且 `config.json` 与目标相符（层数与 hidden size 相同）的 **DFlash2 drafter**。这是自动的。
-3. 否则，若 checkpoint 自带 **MTP head** 就用它（`YUNSHU_MTP`）。
-4. 否则，使用普通解码。
-
-块大小：DFlash 使用 drafter 训练时的块，MTP 在 Flash-Next（qwen4）上为 2、其他模型为 6，除非设置了 `YUNSHU_MTP_BLOCK_SIZE`。起草在 **round driver** 上进行：每个请求都是一个 row，所有 row 的起草与验证回合一起运行，每个 row 按其接受率决定深度。row 的输出不取决于哪些 row 与它共用同一步，因此验证是无损的。
-
-其他起草来源：
-
-- **提示复制回合。** 回合可以直接提议后续内容：在请求的提示与已生成文本中，找出当前尾部最长的先前出现处，提议其后的内容。同样交由验证步骤检查。`YUNSHU_SPEC_COPY_ROWS` 设置验证行数（默认 32；`0` 关闭）。仅稠密与 MoE Qwen3.5；Flash-Next 的 DFlash 行没有复制草稿器。
-- **草稿树。** `YUNSHU_SPEC_TREE`（`auto`）对符合条件、使用 DFlash2 drafter 的 greedy 请求使用草稿树验证器。
-- **通用 round driver 层（没有 packed 层的 mlx-vlm 家族）。** 对 greedy 请求以 `spec_decode`（或 `YUNSHU_NGRAM_DEFAULT`）启用同一套 n-gram / suffix 推测，仅限单个解码 row 且 KV cache 可 trim；保证为验证器在窗口上的 top-1，与逐 token 解码不保证逐位相同。packed Qwen3.5 与 Flash-Next 保持批次不变的验证。
-- **纯文本模型。** 对 greedy 请求的无损 n-gram 或 suffix 推测（`YUNSHU_NGRAM_DEFAULT`，默认关闭；请求也可用 `spec_decode` 要求），以及 Gemma 4 文本模型的 assistant drafter 目录（`YUNSHU_GEMMA4_ASSISTANT`）。
-- **Jump-forward** 是针对受限输出的另一种机制（文法强制的 token 无需前向传播即可输出）。见[受限解码](/docs/internals/constrained-decoding)。
+## 一步做了什么
 
 ```mermaid
-flowchart TD
-  A["Request on Qwen3.5 family"] --> B{"YUNSHU_DRAFT"}
-  B -->|"off"| P["Plain decode on invariant kernels"]
-  B -->|"path"| D["DFlash drafter at path"]
-  B -->|"mtp"| M["MTP head"]
-  B -->|"unset"| C{"Matching DFlash2 found"}
-  C -->|"yes"| D
-  C -->|"no"| E{"Checkpoint has MTP head"}
-  E -->|"yes"| M
-  E -->|"no"| P
-  D --> V["Draft, verify in one pass"]
-  M --> V
+flowchart LR
+  A["草稿器猜几个 token"] --> B["模型一遍检查"]
+  B --> C["保留吻合的开头"]
+  C --> D["加上模型自己的下一个 token"]
+  D --> A
 ```
 
-此图显示模型加载时如何选择 drafter；之后每个 row 在 round driver 上按需起草。
+Round driver 对所有解码中的 row 一起做这件事。猜得更准的 row 分到更多草稿；当一遍加宽的开销超过省下的时间，就少猜。
 
-## 为什么这样设计
+## 猜测从哪里来
 
-推测解码只有在用户看不出差异时才值得提供。因此云枢让验证步骤的算术与普通解码完全相同，而不是接受微小的数值差异。草稿一律由目标模型验证，所以错误的草稿只浪费时间，不影响正确性。
+- **MTP head**：部分 checkpoint 自带、专门用来猜的小型附加部分。
+- **DFlash 草稿器**：为特定目标模型训练的独立小模型。
+- **从上下文复制**：提出提示词或回复里，相同文字之后出现过的内容。
+- **n-gram**：同样的思路，但不需要任何模型，给没有草稿器的模型用。
 
-## 保证
+## 哪些模型不用要求就会推测
 
-- **推测开等于推测关。** 开启推测解码时，greedy 输出与同一引擎关闭时 token 完全一致。解码（一行）与验证（若干行）时，目标模型的每个 matmul 都走同一个 kernel，其每行结果与共用该次调用的行数无关，且注意力与 GatedDeltaNet 的验证路径与单行解码位精确相符。这些 batch-invariant kernel 是运行时编译的 Metal kernel，位于 `python/yunshu_engine/kernels/`。关闭起草的推测系列模型仍使用通道的普通解码算术，所以这种情况下一致性同样成立。
-- **采样请求**使用以位置为 key 的噪声，因此结果与哪些 token 被起草无关。
-- **Draft 模型沿用原版 kernel**；只有目标模块会被改接，预填块保持自己的 kernel。
-- **不声明：** 与原生 MLX 单行解码逐位相同。不同的归约顺序会让 logits 有舍入级别的差异，这种漂移是可接受的。硬性门槛是同一个云枢版本内的一致性。
-- **Drafter 量化在效果上无损。** `YUNSHU_DRAFT_BITS`（默认 8）只改变 drafter 的权重；草稿会被验证，所以任何值的输出 token 都相同。
+只有 Qwen3.5 和 Qwen4 家族。模型加载时决定：
 
-## 设置
+1. 设置了 `YUNSHU_DRAFT` 就按它来。
+2. Qwen3.5 模型使用模型目录或 Hugging Face 缓存里匹配的 DFlash 草稿器。
+3. 否则使用 checkpoint 的 MTP head。
+4. 两者都没有就一次解一个 token。
 
-| 设置 | 默认 | 作用 |
-|---|---|---|
-| `YUNSHU_DRAFT` | 未设置 | drafter 目录、`mtp` 或 `off` |
-| `YUNSHU_MTP` | 开启 | 使用 checkpoint 的 MTP head |
-| `YUNSHU_MTP_BLOCK_SIZE` | 未设置 | 草稿块；未设置时 Flash-Next MTP 为 2、其他 MTP 为 6，DFlash 为训练块 |
-| `YUNSHU_SPEC_TREE` | `auto` | `off`、`tree` 或 `auto` 草稿树验证器 |
-| `YUNSHU_SPEC_COPY_ROWS` | `32` | 提示复制回合的验证行数；`0` 禁用 |
-| `YUNSHU_DRAFT_BITS` | `8` | DFlash drafter 权重位数（`8`、`4`，或 `0` 保留原始 bf16） |
-| `YUNSHU_NGRAM_DEFAULT` | 关闭 | 文本模型：对 greedy 请求使用 n-gram 推测 |
-| `YUNSHU_GEMMA4_ASSISTANT` | 未设置 | Gemma 4 文本模型的 assistant drafter 目录 |
-| `YUNSHU_DRAFT_MODEL` | 未设置 | 稳定的用户选项，非无损：通用层上贪婪单独 row 使用外部 `mlx-lm` draft 模型；见[可能改变输出的选项](/docs/guides/options) |
+少数模型类型不推测更快，默认关闭。当选中 MTP head 时，引擎还会在空闲时拿它和普通解码比速度，保留更快的（`YUNSHU_SPEC_CALIBRATE`）。
 
-## 限制
+| `YUNSHU_DRAFT` | 效果 |
+|---|---|
+| 目录路径 | 使用该 DFlash 草稿器；给了别的模型的草稿器会报错 |
+| `mtp` | 使用 checkpoint 的 MTP head |
+| `dmtp` | 仅限 Qwen4：同时运行 MTP head 和 DFlash 草稿器，每回合用较快的 |
+| `off` | 不推测 |
 
-- 无损保证不涵盖 `YUNSHU_DRAFT_MODEL`：其输出可能与普通解码不同。见[可能改变输出的选项](/docs/guides/options)。
-- Packed layer 使用宣告的 MTP 或 DFlash 路径。Generic 与 dense 列只使用符合资格、明确启用的草稿；不支持的缓存或处理器维持一般解码。
-- 不在 driver 可逐 window row 应用的集合内的 processor、XTC 采样与非 invariant guide 的 row，每轮只解码一个 token，不起草。
-- Apple Paravirtual Metal 主机使用 generic 层，没有推测。
-- VLM 会拒绝 LoRA adapter 与自定义 logits processor，而不适合起草（not draft-safe）的 processor 会让该 row 不起草。
+`yunshu tune spec <model>` 可以在你的 Mac 上测量各种选项。加载日志会打印以 `Speculative decoding:` 开头的一行。
 
-## 如何验证
+## 其他模型家族
 
-计数器可由 `GET /v1/yunshu/spec-decode`、Prometheus 的 `yunshu_spec_decode_*` 指标获取，每个请求的数据在 `x_yunshu.speculative`。启动日志会打印所选路径（“Speculative decoding: ...”）。一致性由 `yunshu-verify ab` 工具检查（见[验证](/docs/developers/verification)）；相关单元测试有 `tests/unit/test_spec_off_invariant.py`、`tests/unit/test_spec_select.py`、`tests/unit/test_dflash_draft.py`。实测的解码数字见[基准测试](/docs/guides/benchmarks)。
+这些模型需要自己开启。贪心请求带上 `spec_decode: true`，或设置 `YUNSHU_NGRAM_DEFAULT=1`。用的是 n-gram 猜测，对大量引用上下文的内容有帮助，自由写作反而可能变慢。
 
-## 其他草稿选项
+这些模型还有其他草稿器：
 
-Flash-Next 的 `YUNSHU_DRAFT=dmtp` 需要 MTP head 和相符的 DFlash2 草稿模型。它依近期每毫秒提交 token 数选择轮次，并偶尔重试另一种。它不训练 adapter，每个草稿仍由目标模型验证。`yunshu tune spec <model>` 会测量可用模式。
+- `YUNSHU_GENERIC_HEAD=request` 或 `default`：加载 checkpoint 附带的草稿 head。
+- `YUNSHU_GEMMA4_ASSISTANT`：指向 Gemma 4 的辅助草稿器。
+- `YUNSHU_DRAFT_MODEL`：指向另一个小模型，只给单独运行的贪心请求起草。
 
-`YUNSHU_GENERIC_HEAD=off` 不加载检查点草稿 head。`request` 加载已宣告的 head，只在请求设置 `spec_decode` 时使用；`default` 也为 greedy 列启用。已宣告 head 包含 DeepSeek-V4-Flash DSpark 与 GLM-5.3 MTP。Generic layer 的验证窗口让每个位置使用单 token 运算；实测家族有范围明确的一致性测试，并非对每个上游架构的保证。
+## 输出会一样吗？
+
+验证所用的运算不受同一遍里有几个 row 影响。带 seed 的采样请求按 token 位置决定随机数，所以草稿不会改变抽样结果。
+
+不要指望两次运行的 token 完全相同。使用 MTP head 时，草稿深度按实测耗时调整，贪心回复在不同运行间可能不同。
+
+## 不会推测的请求
+
+- XTC 采样。
+- 自定义或特殊的 logit processor。重复、频率、存在惩罚和 logit bias 没问题。
+- 工具调用和 response format 以外的多数约束。见[约束解码](/docs/internals/constrained-decoding)。
+
+回复里的 `x_yunshu.speculative` 说明这个请求有没有推测，没有的话原因是什么。累计数字在 `GET /v1/yunshu/spec-decode`。
+
+## 代码在哪里
+
+`spec_select.py` 选草稿器，`round_driver/` 执行每一步，`blocks/speculative.py` 是接受规则，`round_driver/allocate.py` 决定每个 row 猜多深。

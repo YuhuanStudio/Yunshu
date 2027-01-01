@@ -1,70 +1,64 @@
 ---
 title: Quickstart
-description: Download a model, start the server, check readiness and send a first request with curl, the OpenAI SDK or yunshu chat.
+description: Download a model, start Yunshu and get your first answer in the browser.
 ---
 
-This page takes you from an installed `yunshu` command to a first answer. If `yunshu --version` does not work yet, start with [Install](/docs/getting-started/install).
+This page takes you from an installed `yunshu` to a first answer. If `yunshu --version` does not work yet, do [Install](/docs/getting-started/install) first.
+
+## Chat in the browser
 
 <Steps>
 <Step>
 
 ### Download a model
 
-Check what is already on disk, then pull a small model for a first run:
-
 ```bash
-yunshu model list
-yunshu pull mlx-community/Qwen3.5-0.8B-MLX-bf16
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-`yunshu pull` downloads into `~/.yunshu/models` (see [Models](/docs/getting-started/models)). It resumes an interrupted download and reuses a complete copy that is already in the models directory or the Hugging Face cache. The 0.8B model is meant for a smoke test; use a larger MLX checkpoint for real work.
+A model is the file that holds the AI. This one is about 6 GB and suits a Mac with 16 GB of memory or more. With less memory, use `mlx-community/Qwen3.5-0.8B-MLX-bf16`, which is small and much weaker.
+
+`yunshu pull` first tells you the size and whether the model fits your Mac. If the download stops, run the same command again and it goes on.
 
 </Step>
 <Step>
 
-### Check the model, then serve it
+### Start Yunshu
 
 ```bash
-yunshu doctor -m mlx-community/Qwen3.5-0.8B-MLX-bf16
-yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16
+yunshu serve
 ```
 
-The model can also be passed as the first argument (`yunshu serve mlx-community/Qwen3.5-0.8B-MLX-bf16`) or as a local directory. The server listens on `127.0.0.1:8000` by default. Keep this terminal open; stop the server with Ctrl-C.
-
-`yunshu serve` with no model serves every model in the models directory (`~/.yunshu/models`): they are all listed by `/v1/models`, and each is loaded on its first request. It prints what it found and the address; with an empty directory it says how to pull one. It never downloads a model on its own. `yunshu serve <model>` serves that one model and loads it at once; `yunshu setup` helps you choose or download one.
+Keep this window open. Yunshu runs as long as it does, and `Ctrl`+`C` stops it.
 
 </Step>
 <Step>
 
-### Wait until it is ready
+### Say hello
 
-Open a second terminal:
+Open [http://127.0.0.1:8100/console/](http://127.0.0.1:8100/console/) in your browser. This address only works on your Mac.
 
-```bash
-curl --fail http://127.0.0.1:8000/health/ready
-curl --fail http://127.0.0.1:8000/v1/models
-```
-
-`GET /health/ready` returns HTTP 503 while the model is loading or if it failed to load, and 200 once the server can take requests. An open port alone does not mean the model is ready. When the load failed, the 503 body carries a `reason`.
+Type a message and send it. The model loads with your first message, so that one takes longer than the rest.
 
 </Step>
-<Step>
+</Steps>
 
-### Send a request
+You can also download in the browser. Start `yunshu serve` before you have any model, then open **Engine** at the bottom of the sidebar. Press **Download** under **Start with a model**.
 
-In single-model mode the `model` field is advisory: any name maps to the model you started. By default no API key is required; authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key has been created.
+## Ask from your own code
+
+Keep `yunshu serve` running and open a second Terminal window. Programs written for OpenAI use the address `http://127.0.0.1:8000/v1`.
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">
 
 ```bash
-curl --fail http://localhost:8000/v1/chat/completions \
+curl http://127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "local",
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
     "messages": [{"role": "user", "content": "Say hello in one sentence."}],
-    "max_tokens": 64,
-    "temperature": 0
+    "max_tokens": 200
   }'
 ```
 
@@ -72,13 +66,12 @@ curl --fail http://localhost:8000/v1/chat/completions \
 <Tab value="Python">
 
 ```python
-from openai import OpenAI
+from openai import OpenAI  # pip install openai
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
 reply = client.chat.completions.create(
-    model="local",
+    model="mlx-community/Qwen3.5-9B-MLX-4bit",
     messages=[{"role": "user", "content": "Say hello in one sentence."}],
-    max_tokens=64,
 )
 print(reply.choices[0].message.content)
 ```
@@ -87,13 +80,12 @@ print(reply.choices[0].message.content)
 <Tab value="JavaScript">
 
 ```ts
-import OpenAI from "openai";
+import OpenAI from "openai"; // npm install openai
 
-const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
+const client = new OpenAI({ baseURL: "http://127.0.0.1:8000/v1", apiKey: "local" });
 const reply = await client.chat.completions.create({
-  model: "local",
+  model: "mlx-community/Qwen3.5-9B-MLX-4bit",
   messages: [{ role: "user", content: "Say hello in one sentence." }],
-  max_tokens: 64,
 });
 console.log(reply.choices[0].message.content);
 ```
@@ -101,60 +93,23 @@ console.log(reply.choices[0].message.content);
 </Tab>
 </Tabs>
 
-</Step>
-</Steps>
+The answer is in `choices[0].message.content`. A new install asks for no API key. `model` is a name from `http://127.0.0.1:8000/v1/models`.
 
-OpenAI clients use the base URL `http://localhost:8000/v1`. Anthropic clients use `http://localhost:8000` without `/v1`, and call `POST /v1/messages`. See the [API overview](/docs/api/overview).
-
-## Open the console
-
-`yunshu serve` also starts the web console. Open `http://127.0.0.1:8100/console/` to chat in the browser and to watch the engine. See [Console](/docs/getting-started/console).
+You can also serve a single model with `yunshu serve -m <model>`. It is loaded at start and answers to any model name.
 
 ## Chat in the terminal
 
-`yunshu chat` is an interactive client for a server that is already running. It does not download a model or start a server.
+With `yunshu serve` running, `yunshu chat` opens a conversation in Terminal. `/help` lists the commands and `/exit` leaves.
 
-```bash
-yunshu chat
-yunshu chat --system "Answer briefly." --temperature 0.2 --thinking
-```
+## If something does not work
 
-Inside the chat, `/clear` resets the conversation, `/thinking` toggles thinking mode, `/model <name>` switches model, `/help` lists commands, and `/quit`, Ctrl-D or Ctrl-C twice leaves. Options are listed in the [CLI reference](/docs/guides/cli).
-
-For a single non-interactive request, use `yunshu complete`:
-
-```bash
-yunshu complete "Say hello in one sentence." --max-tokens 64
-yunshu --json complete "Say hello in one sentence."
-```
-
-## When port 8000 is taken
-
-`yunshu serve` checks that it can bind the address before loading the model and stops with an error if it cannot. Pick another port and use it everywhere:
-
-```bash
-yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16 --port 8001
-yunshu chat --url http://127.0.0.1:8001
-```
-
-Another process can still take the port between the check and the real bind; the final bind error is authoritative. The server listens on `127.0.0.1` only. To accept connections from other machines use `--host 0.0.0.0`, and set `--auth-token` or create an API key: without either, `yunshu serve` refuses to start on a non-local address (`--allow-unauthenticated` overrides this).
-
-## Use a coding agent
-
-`yunshu launch` writes the configuration for a coding tool and starts it against your server. Preview first:
-
-```bash
-yunshu launch claude --dry-run
-yunshu launch codex --dry-run
-yunshu launch opencode --dry-run
-```
-
-Then run the same command without `--dry-run`. Supported tools are `claude`, `codex`, `opencode` and `pi`; `yunshu launch list` shows which are installed. The launcher reads the context window, output limit, reasoning-effort levels and vision support of the served model from the server and passes them to the tool. See [Agents](/docs/guides/agents).
+- **Port 8000 is taken.** Start with `yunshu serve --port 8001` and use 8001 in the addresses.
+- **The model does not fit or is slow.** Run `yunshu doctor -m <model>`, which says why.
+- **The page does not open.** Check that the window running `yunshu serve` is still open and shows no error.
+- **An M5-class Mac is slower than expected.** It needs macOS 26.2 or newer for its NAX acceleration.
 
 ## Next
 
-- [Models](/docs/getting-started/models): where models live and how to manage them.
-- [Service](/docs/getting-started/service): start Yunshu at login.
-- [Console](/docs/getting-started/console): a web view of the running engine.
-
-An M5-class Mac needs macOS 26.2 or newer for NAX. `yunshu doctor` reports when NAX is unavailable; other kernels still serve the model.
+- [Find your way around the console](/docs/getting-started/console)
+- [Choose and manage models](/docs/getting-started/models)
+- [Keep Yunshu running](/docs/getting-started/service)
