@@ -165,7 +165,9 @@ def instance_class(module: Any) -> type:
     PatchSet treats it as a weak target, so the table cannot keep unloaded weights alive.
     """
     cls = type(module)
-    if _binding_attr not in cls.__dict__ or _shared_attr in cls.__dict__:
+    if _shared_attr in cls.__dict__:
+        cls = module.__class__ = _private(cls)
+    elif _binding_attr not in cls.__dict__:
         cls = type(
             cls.__name__,
             (cls,),
@@ -200,6 +202,16 @@ def function_globals(
         fn.__doc__,
     )
     return new
+
+
+def _private(cls: type) -> type:
+    """A copy of a shared binding class for one module: classes of its own, the functions still the shared ones."""
+    left = {"__dict__", "__weakref__", _shared_attr, _made_attr, _derived_attr}
+    return type(
+        cls.__name__,
+        tuple(_private(b) if _shared_attr in b.__dict__ else b for b in cls.__bases__),
+        {k: v for k, v in vars(cls).items() if k not in left},
+    )
 
 
 def shared_class(cls: type, namespace: dict[str, Any]) -> type:
@@ -267,15 +279,19 @@ def bind_globals(
                 "__qualname__": cls.__qualname__,
                 _binding_attr: cls,
                 _bridge_attr: True,
+                **({_shared_attr: True} if shared else {}),
                 **methods,
             },
         )
 
     top = type(module)
     if _shared_attr in top.__dict__ and _bound_attr in top.__dict__:
-        # one of many that have this class: it goes back to its own and is bound to both, the others stay
-        replacements = {**bound, **replacements}
-        top = module.__class__ = top.__dict__[_binding_attr]
+        # one of many that have this class: the others stay as they are
+        if shared:
+            replacements = {**bound, **replacements}
+            top = module.__class__ = top.__dict__[_binding_attr]
+        else:
+            top = module.__class__ = _private(top)
     shared = shared and _bound_attr not in top.__dict__
     made = top.__dict__.get(_made_attr, {}) if shared else {}
     key = tuple(sorted((k, id(v)) for k, v in replacements.items()))
@@ -302,7 +318,6 @@ def bind_globals(
     if cls is not top:
         setattr(cls, _bound_attr, {**bound, **replacements})
         if shared:
-            setattr(cls, _shared_attr, True)
             setattr(top, _made_attr, {**made, key: cls})
         _SWAPS.swap(module, cls)
         install_registry.touched("blocks.owned")

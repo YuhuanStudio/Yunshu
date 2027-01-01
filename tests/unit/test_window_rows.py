@@ -314,7 +314,7 @@ def test_a_partly_accepted_window_replays_the_kept_rows_one_token_at_a_time(kept
 
     t = 4
     k, v = _kv(t, 9)
-    a, b = _wrapped_rotating(), _wrapped_rotating()
+    a, b = _wrapped_rotating(), window_rows.bind_cache(_wrapped_rotating())
     for i in range(kept):
         a.update_and_fetch(k[:, :, i : i + 1], v[:, :, i : i + 1])
     txn = start_speculative_cache([b], t)

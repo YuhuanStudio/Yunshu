@@ -151,3 +151,14 @@ def test_a_model_s_own_binding_leaves_the_shared_class_alone():
     c = cls()
     owned.bind_globals(c, {"scale": 3}, shared=True)
     assert type(c) is shared
+
+
+def test_binding_again_and_again_adds_no_classes():
+    """A module bound for its class and for itself, as at every reinstallation: the depth of its classes stays."""
+    cls = _reader(2)
+    a = cls()
+    for scale in range(3, 12):
+        owned.bind_globals(a, {"scale": scale}, shared=True)
+        owned.instance_class(a).extra = scale
+        assert a(5) == 5 * scale and a.extra == scale
+    assert len(type(a).__mro__) <= 4

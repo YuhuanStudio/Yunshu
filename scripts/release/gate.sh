@@ -138,11 +138,17 @@ if has install; then
   $PY scripts/release/release_metadata.py constraints > $OUT/install-constraints.txt \
     || rec install.constraints FAIL "no tested versions in uv.lock"
   for flavor in vision all; do
+    parts=$flavor; [ $flavor = all ] && parts=all,imagegen  # the picture engines are installed by name
     if [ -n "$WHEEL" ] && UV_TOOL_DIR=$GATE_ROOT/tool-$flavor UV_TOOL_BIN_DIR=$GATE_ROOT/bin-$flavor \
-        uv tool install --python 3.14 --constraints $OUT/install-constraints.txt "yunshu[$flavor] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
+        uv tool install --python 3.14 --constraints $OUT/install-constraints.txt "yunshu[$parts] @ $WHEEL" > $OUT/install-$flavor.log 2>&1; then
       rec install.uv_tool_$flavor PASS "$GATE_ROOT/bin-$flavor/yunshu"
     else rec install.uv_tool_$flavor FAIL "uv tool install failed (install-$flavor.log)"; fi
   done
+  # and, as the page says, their own step: mflux asks for an older MLX, so no published package can require it
+  if ${YENV[@]} $GATE_ROOT/bin-all/yunshu install imagegen > $OUT/install-imagegen.log 2>&1 \
+      && $GATE_ROOT/tool-all/yunshu/bin/python -c 'import mflux' 2>> $OUT/install-imagegen.log; then
+    rec install.imagegen PASS "yunshu install imagegen"
+  else rec install.imagegen FAIL "the picture engines could not be installed (install-imagegen.log)"; fi
   if need_bin $BV install.cli; then
     want=$($PY -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
     got=$(${YENV[@]} $BV --version 2>&1)
