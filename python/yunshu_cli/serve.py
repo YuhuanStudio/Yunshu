@@ -470,13 +470,7 @@ def serve(
     uds_path = settings.get("YUNSHU_UDS")
     if uds_path:
         console.print(f"[bold]Unix socket:[/] {uds_path}")
-        # A stale socket file from a crashed run would make bind fail.
-        import contextlib
-        import stat
-
-        with contextlib.suppress(OSError):
-            if stat.S_ISSOCK(os.stat(uds_path).st_mode):
-                os.unlink(uds_path)
+        private_socket(uds_path)
     _rotate_service_log()
     from ._output import emit
 
@@ -515,6 +509,26 @@ def serve(
         # before the app sees it: keep it level with what HTTP accepts.
         ws_max_size=settings.get("YUNSHU_MAX_REQUEST_SIZE"),
     )
+
+
+def private_socket(path: str) -> None:
+    """Leave a socket file only its owner can open where uvicorn will listen.
+
+    uvicorn gives a new socket the mode 0666, and keeps the mode of one that is there. A stale file of a crashed run is
+    replaced; anything that is no socket is left alone, and uvicorn reports it."""
+    import contextlib
+    import socket
+    import stat
+
+    with contextlib.suppress(OSError):
+        if stat.S_ISSOCK(os.stat(path).st_mode):
+            os.unlink(path)
+    with (
+        contextlib.suppress(OSError),
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as placeholder,
+    ):
+        placeholder.bind(path)
+        os.chmod(path, 0o600)
 
 
 def graceful_shutdown_timeout(drain_timeout: float) -> int:

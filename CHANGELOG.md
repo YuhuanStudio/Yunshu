@@ -215,6 +215,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Hardening: the socket file of `yunshu serve --uds` can be opened by the account that runs the server only.
 - Opencode's saved permission for project edits recognizes the path in its approval request; an edit outside the project or in its settings still asks, even when the call also lists an ordinary project file.
 - Agent approvals keep each changed file under its own name, and keep changed lines beginning with `++ ` or `-- `; those lines were mistaken for diff headers and disappeared from the preview.
 - A reply with more than 200 source sites no longer keeps fetching their icons in a loop as the icon cache fills.

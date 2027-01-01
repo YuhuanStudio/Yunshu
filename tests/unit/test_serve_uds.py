@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
 import socket
+import stat
 import tempfile
 
 from typer.testing import CliRunner
@@ -30,9 +34,7 @@ def test_serve_uds_passes_uds_to_uvicorn(monkeypatch):
         assert r.exit_code == 0, r.output
         assert seen["uds"] == path
         assert "host" not in seen and "port" not in seen
-        import os
-
-        assert not os.path.exists(path)  # stale socket removed so bind succeeds
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     finally:
         settings.clear_overrides()
 
@@ -56,3 +58,47 @@ def test_serve_default_is_tcp(monkeypatch):
         assert seen["port"] == port and "uds" not in seen
     finally:
         settings.clear_overrides()
+
+
+def test_the_listening_socket_is_open_to_its_owner_only():
+    import uvicorn
+
+    from yunshu_cli.serve import private_socket
+
+    path = tempfile.mkdtemp(prefix="ys", dir="/tmp") + "/s.sock"
+    private_socket(path)
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def run() -> bytes:
+        server = uvicorn.Server(
+            uvicorn.Config(app, uds=path, lifespan="off", log_level="error")
+        )
+        task = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.01)
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        reader, writer = await asyncio.open_unix_connection(path)
+        writer.write(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        line = await reader.readline()
+        writer.close()
+        server.should_exit = True
+        await task
+        return line
+
+    try:
+        assert b"204" in asyncio.run(asyncio.wait_for(run(), 20))
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+
+
+def test_a_file_that_is_no_socket_is_left_alone(tmp_path):
+    from yunshu_cli.serve import private_socket
+
+    note = tmp_path / "notes.txt"
+    note.write_text("mine")
+    private_socket(str(note))
+    assert note.read_text() == "mine"
