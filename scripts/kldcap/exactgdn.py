@@ -73,8 +73,4 @@ def install(xp, modules, fast, sync, calls) -> int:
 
 
 def find_modules() -> list:
-    return [
-        m
-        for name, m in list(sys.modules.items())
-        if name.endswith(".gated_delta") and hasattr(m, "gated_delta_update")
-    ]
+    return [m for name, m in list(sys.modules.items()) if name.endswith(".gated_delta") and hasattr(m, "gated_delta_update")]

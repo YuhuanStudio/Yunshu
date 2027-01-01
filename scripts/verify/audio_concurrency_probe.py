@@ -14,10 +14,8 @@ import time
 
 import sys
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
-
 MODELS = os.environ.get("SVC_MODELS", str(host.MODELS_PRIMARY))
 FIX = str(host.SVC_FIXTURES)
 TEXTS = [
@@ -49,30 +47,18 @@ async def run_case(name: str) -> dict:
 
     out: dict = {}
     if name == "tts":
-        eng = await instantiate_engine(
-            ModelType.TTS, f"{MODELS}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16", None
-        )
-        mk = lambda t: (
-            lambda: eng.synthesize(t, instruct="A calm female voice", temperature=0.0)
-        )  # noqa: E731
+        eng = await instantiate_engine(ModelType.TTS, f"{MODELS}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16", None)
+        mk = lambda t: (lambda: eng.synthesize(t, instruct="A calm female voice", temperature=0.0))  # noqa: E731
         await mk(TEXTS[0])()  # warm
         out["solo_s"], r = await timed([mk(TEXTS[0])], False)
         out["seq4_s"], r = await timed([mk(t) for t in TEXTS], False)
         out["conc4_s"], r = await timed([mk(t) for t in TEXTS], True)
         out["bytes"] = [len(b) for b in r]
         m = getattr(eng, "_model", None) or getattr(eng, "_tts", None)
-        out["native_batch_supported"] = (
-            bool(m.supports_tts_batch(instruct="x")) if m is not None else None
-        )
-        out["tts_model_type"] = getattr(
-            getattr(m, "config", None), "tts_model_type", None
-        )
+        out["native_batch_supported"] = bool(m.supports_tts_batch(instruct="x")) if m is not None else None
+        out["tts_model_type"] = getattr(getattr(m, "config", None), "tts_model_type", None)
     elif name in ("asr", "whisper_l", "whisper_s"):
-        path = {
-            "asr": "Qwen3-ASR-1.7B-bf16",
-            "whisper_l": "whisper-large-v3-mlx",
-            "whisper_s": "whisper-small-mlx",
-        }[name]
+        path = {"asr": "Qwen3-ASR-1.7B-bf16", "whisper_l": "whisper-large-v3-mlx", "whisper_s": "whisper-small-mlx"}[name]
         eng = await instantiate_engine(ModelType.ASR, f"{MODELS}/{path}", None)
         mk = lambda: eng.transcribe(f"{FIX}/asr_en.wav", language="en")  # noqa: E731
         await mk()
@@ -83,16 +69,14 @@ async def run_case(name: str) -> dict:
         out["audio_s"] = round(float(r[0].get("duration", 0)), 2)
         if name == "asr":
             m = eng._model
-
             def native():
                 t0 = time.perf_counter()
                 res = m.generate([f"{FIX}/asr_en.wav"] * N, batch_size=N, language="en")
                 return time.perf_counter() - t0, res
-
             out["native_list_batch_s"] = round(native()[0], 3)
     elif name == "kokoro":
         eng = await instantiate_engine(ModelType.TTS, f"{MODELS}/Kokoro-82M-bf16", None)
-        mk = lambda t: lambda: eng.synthesize(t, voice="af_heart")  # noqa: E731
+        mk = lambda t: (lambda: eng.synthesize(t, voice="af_heart"))  # noqa: E731
         await mk(TEXTS[0])()
         out["solo_s"], _ = await timed([mk(TEXTS[0])], False)
         out["seq4_s"], _ = await timed([mk(t) for t in TEXTS], False)

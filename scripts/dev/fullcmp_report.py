@@ -10,7 +10,6 @@ Writes <out>/fullcmp_rows.json (one row per engine x cell x phase, medians over 
 and <out>/fullcmp_report.html (progress, curves per engine, concurrency, labels). Superseded files
 (*.superseded-*) are ignored; a cell's newest complete record wins.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -43,11 +42,7 @@ def parse_cell_name(name: str) -> dict:
     parts = base.split(".")
     batch, family = parts[0], parts[1]
     # engine ids may contain dots (tf-1.2.1); ctx is the first part ending in K
-    i = next(
-        k
-        for k in range(2, len(parts))
-        if parts[k][:-1].isdigit() and parts[k].endswith("K")
-    )
+    i = next(k for k in range(2, len(parts)) if parts[k][:-1].isdigit() and parts[k].endswith("K"))
     engine = ".".join(parts[2:i])
     ctx, conc, kind, out = parts[i], parts[i + 1], parts[i + 2], parts[i + 3]
     rest = parts[i + 4 :]
@@ -79,9 +74,7 @@ def is_appendix(engine: str) -> bool:
     return engine.startswith("kapitsa")
 
 
-APPENDIX_NOTE = (
-    "self-updated during the run (0.2.26 -> 0.2.31), mixed binaries, not comparable"
-)
+APPENDIX_NOTE = "self-updated during the run (0.2.26 -> 0.2.31), mixed binaries, not comparable"
 
 
 def collect(raw: str) -> tuple[list[dict], dict]:
@@ -103,116 +96,56 @@ def collect(raw: str) -> tuple[list[dict], dict]:
         for r in lines:
             part = r.get("part")
             if part == "session":
-                engines_meta.setdefault(
-                    meta["engine"],
-                    {
-                        "version": r.get("version"),
-                        "git_sha": (r.get("git_sha") or "")[:9] or None,
-                        "spec_mode_expected": r.get("spec_mode_expected"),
-                    },
-                )
+                engines_meta.setdefault(meta["engine"], {
+                    "version": r.get("version"), "git_sha": (r.get("git_sha") or "")[:9] or None,
+                    "spec_mode_expected": r.get("spec_mode_expected"),
+                })
                 if r.get("engaged_label"):
                     labels[meta["cell"]] = r["engaged_label"]
                 if r.get("unsupported_cell"):
                     unsupported[meta["cell"]] = str(r.get("unsupported_cell"))[:300]
-            if (
-                part in ("unsupported",) or r.get("label", "").startswith("unsupported")
-                if isinstance(r.get("label"), str)
-                else False
-            ):
+            if part in ("unsupported",) or r.get("label", "").startswith("unsupported") if isinstance(r.get("label"), str) else False:
                 unsupported[meta["cell"]] = str(r.get("label") or r.get("reason"))[:300]
             phase = r.get("phase")
             tool = meta["kind"] == "tool-chat"
             e2e = tool_e2e(r) if tool else None
             ok = (e2e is not None) if tool else (_num(r.get("dec_tps")) is not None)
             if phase in ("cold", "warm", "fu", "turn2", "restart", "fu_idle") and ok:
-                reps[(meta["cell"], PHASE_ALIAS.get(phase, phase))].append(
-                    {
-                        **meta,
-                        "phase": PHASE_ALIAS.get(phase, phase),
-                        "ttft_s": _num(r.get("ttft_s")),
-                        "dec_tps": None if tool else _num(r.get("dec_tps")),
-                        # a tool call arrives in one burst: its decode rate is meaningless, so the cell
-                        # reports end-to-end latency (t_last_token - t_receive) and completion tokens
-                        "e2e_s": e2e,
-                        "ct": _num(r.get("ct")) if tool else None,
-                        "cached": r.get("cached"),
-                        "pt": r.get("pt"),
-                        "copied": r.get("copied"),
-                        "copied_source": r.get("copied_source"),
-                    }
-                )
+                reps[(meta["cell"], PHASE_ALIAS.get(phase, phase))].append({
+                    **meta, "phase": PHASE_ALIAS.get(phase, phase),
+                    "ttft_s": _num(r.get("ttft_s")), "dec_tps": None if tool else _num(r.get("dec_tps")),
+                    # a tool call arrives in one burst: its decode rate is meaningless, so the cell
+                    # reports end-to-end latency (t_last_token - t_receive) and completion tokens
+                    "e2e_s": e2e, "ct": _num(r.get("ct")) if tool else None,
+                    "cached": r.get("cached"), "pt": r.get("pt"),
+                    "copied": r.get("copied"), "copied_source": r.get("copied_source"),
+                })
             if part in ("conc", "mixed") and _num(r.get("agg_tps")) is not None:
                 tt = [t for t in (r.get("ttfts") or []) if _num(t) is not None]
-                reps[(meta["cell"], part)].append(
-                    {
-                        **meta,
-                        "phase": part,
-                        "agg_tps": _num(r.get("agg_tps")),
-                        "dec_min": _num(r.get("dec_min")),
-                        "dec_max": _num(r.get("dec_max")),
-                        "ttft_max": max(tt) if tt else None,
-                        "ttft_min": min(tt) if tt else None,
-                    }
-                )
+                reps[(meta["cell"], part)].append({
+                    **meta, "phase": part, "agg_tps": _num(r.get("agg_tps")),
+                    "dec_min": _num(r.get("dec_min")), "dec_max": _num(r.get("dec_max")),
+                    "ttft_max": max(tt) if tt else None, "ttft_min": min(tt) if tt else None,
+                })
     rows = []
     for (cell, phase), ms in reps.items():
         m0 = ms[0]
-        row = {
-            k: m0[k]
-            for k in (
-                "batch",
-                "family",
-                "engine",
-                "ctx",
-                "conc",
-                "kind",
-                "out",
-                "variant",
-                "cell",
-            )
-        }
+        row = {k: m0[k] for k in ("batch", "family", "engine", "ctx", "conc", "kind", "out", "variant", "cell")}
         row["phase"] = phase
         row["n"] = len(ms)
-        for key in (
-            "ttft_s",
-            "dec_tps",
-            "agg_tps",
-            "dec_min",
-            "dec_max",
-            "ttft_max",
-            "ttft_min",
-            "e2e_s",
-            "ct",
-        ):
+        for key in ("ttft_s", "dec_tps", "agg_tps", "dec_min", "dec_max", "ttft_max", "ttft_min", "e2e_s", "ct"):
             vals = [x[key] for x in ms if x.get(key) is not None]
             if vals:
                 row[key] = round(statistics.median(vals), 4)
                 if len(vals) > 1:
-                    row[key + "_spread_pct"] = round(
-                        100
-                        * (max(vals) - min(vals))
-                        / max(statistics.median(vals), 1e-9),
-                        1,
-                    )
-        cached = [
-            x.get("cached") for x in ms if isinstance(x.get("cached"), (int, float))
-        ]
+                    row[key + "_spread_pct"] = round(100 * (max(vals) - min(vals)) / max(statistics.median(vals), 1e-9), 1)
+        cached = [x.get("cached") for x in ms if isinstance(x.get("cached"), (int, float))]
         if cached:
             row["cached"] = int(statistics.median(cached))
         row.update(aggregate(ms))
         row["label"] = labels.get(cell)
         rows.append(row)
-    rows.sort(
-        key=lambda r: (
-            r["batch"],
-            r["family"],
-            r["engine"],
-            r["ctx"],
-            r["kind"],
-            r["phase"],
-        )
-    )
+    rows.sort(key=lambda r: (r["batch"], r["family"], r["engine"], r["ctx"], r["kind"], r["phase"]))
     return rows, {"labels": labels, "unsupported": unsupported, "engines": engines_meta}
 
 
@@ -223,11 +156,7 @@ def progress(manifest: str, raw: str) -> list[dict]:
     with open(manifest) as manifest_file:
         for x in manifest_file:
             r = json.loads(x)
-            if (
-                r.get("status") == "unverified"
-                and r.get("batch") in ("B1", "B2")
-                and r.get("engine") in ENGINE_ORDER
-            ):
+            if r.get("status") == "unverified" and r.get("batch") in ("B1", "B2") and r.get("engine") in ENGINE_ORDER:
                 planned[(r["batch"], r["engine"])] += int(r.get("reps") or 2)
     done = defaultdict(int)
     for f in glob.glob(os.path.join(raw, "*", "*-r[0-9]*.jsonl")):
@@ -362,24 +291,8 @@ draw(); addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTi
 </script>
 """
 
-ENGINE_ORDER = [
-    "yunshu",
-    "yunshu-pb2",
-    "yunshu-next",
-    "tf-1.3.4",
-    "splash-1.7.1",
-    "omlx-0.8.3",
-    "llama-cpp-b12651",
-    "tf-1.2.1",
-    "tf-1.1.8",
-    "splash-1.5.0",
-    "omlx-0.7.3",
-    "omlx-0.7.3rc1",
-    "mlx-serve-26.11.1",
-    "mlx-lm-server",
-    "mlx-vlm-server",
-    "llama-cpp-b12061",
-]
+ENGINE_ORDER = ["yunshu", "yunshu-pb2", "yunshu-next", "tf-1.3.4", "splash-1.7.1", "omlx-0.8.3", "llama-cpp-b12651", "tf-1.2.1", "tf-1.1.8", "splash-1.5.0", "omlx-0.7.3", "omlx-0.7.3rc1",
+                "mlx-serve-26.11.1", "mlx-lm-server", "mlx-vlm-server", "llama-cpp-b12061"]
 
 
 def main() -> int:
@@ -387,18 +300,8 @@ def main() -> int:
     ap.add_argument("--raw", required=True)
     ap.add_argument("--manifest", default="")
     ap.add_argument("--out", required=True)
-    ap.add_argument(
-        "--refresh-sec",
-        type=int,
-        default=0,
-        help="page reloads itself every N seconds (live view)",
-    )
-    ap.add_argument(
-        "--loop-sec",
-        type=int,
-        default=0,
-        help="regenerate every N seconds until --until-pid exits",
-    )
+    ap.add_argument("--refresh-sec", type=int, default=0, help="page reloads itself every N seconds (live view)")
+    ap.add_argument("--loop-sec", type=int, default=0, help="regenerate every N seconds until --until-pid exits")
     ap.add_argument("--until-pid", type=int, default=0)
     a = ap.parse_args()
     while True:
@@ -430,23 +333,14 @@ def write_once(a) -> None:
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "fullcmp_rows.json"), "w") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=1)
-    refresh = (
-        f'<meta http-equiv="refresh" content="{a.refresh_sec}">'
-        if a.refresh_sec
-        else ""
-    )
-    page = HTML.replace("__REFRESH__", refresh).replace(
-        "__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    )
+    refresh = f'<meta http-equiv="refresh" content="{a.refresh_sec}">' if a.refresh_sec else ""
+    page = HTML.replace("__REFRESH__", refresh).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
     # the open browser tab reloads on its own: write a temp file and rename so it never reads half a page
     final = os.path.join(a.out, "fullcmp_report.html")
     with open(final + ".tmp", "w") as fh:
         fh.write(page)
     os.replace(final + ".tmp", final)
-    print(
-        f"{time.strftime('%H:%M:%S')} {len(rows)} rows, {sum(p['done'] for p in data['progress'])}/{sum(p['planned'] for p in data['progress'])} cell-reps done -> {a.out}",
-        flush=True,
-    )
+    print(f"{time.strftime('%H:%M:%S')} {len(rows)} rows, {sum(p['done'] for p in data['progress'])}/{sum(p['planned'] for p in data['progress'])} cell-reps done -> {a.out}", flush=True)
 
 
 if __name__ == "__main__":

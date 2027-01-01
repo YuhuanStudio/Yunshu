@@ -112,16 +112,12 @@ def request(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) 
     return {
         "text": text,
         "wall": round(time.perf_counter() - t0, 2),
-        "cached": int(
-            (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-        ),
+        "cached": int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0),
     }
 
 
 def counters(port: int) -> dict:
-    status = json.load(
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/yunshu/status", timeout=30)
-    )
+    status = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/yunshu/status", timeout=30))
     opt = status.get("optimizations") or {}
     return {k: (opt.get(k) or {}).get("count", 0) for k in opt}
 
@@ -143,18 +139,10 @@ def swap_states(root: str) -> int:
     for path in sorted(donors, key=lambda p: len(files[p])):
         arrays, meta = mx.load(path, return_metadata=True)
         donor, _m = mx.load(donors[path], return_metadata=True)
-        states = [
-            k[: -len("_kind")]
-            for k, v in meta.items()
-            if k.endswith("_kind") and v == "arrays"
-        ]
+        states = [k[: -len("_kind")] for k, v in meta.items() if k.endswith("_kind") and v == "arrays"]
         for p in states:
             for name in list(donor):
-                if (
-                    name.startswith(f"{p}_s")
-                    and name in arrays
-                    and arrays[name].shape == donor[name].shape
-                ):
+                if name.startswith(f"{p}_s") and name in arrays and arrays[name].shape == donor[name].shape:
                     changed += int(not mx.array_equal(arrays[name], donor[name]).item())
                     arrays[name] = donor[name]
         mx.eval(list(arrays.values()))
@@ -194,9 +182,7 @@ def cross(result: dict, server, fresh_home, env: dict, a) -> int:
     with server("write", a.branch, env, 180) as s:
         s.ask("first")
     for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",))):
-        with server(
-            phase, a.branch, env
-        ) as s:  # a new server: the RAM tier is empty, A comes from the file
+        with server(phase, a.branch, env) as s:  # a new server: the RAM tier is empty, A comes from the file
             for name in names:
                 s.ask(name)
 
@@ -205,27 +191,13 @@ def cross(result: dict, server, fresh_home, env: dict, a) -> int:
             return {k: z[k] for k in ("pos", "next_lp", "ids")}
 
     table = {
-        f"{phase}.{name}": {
-            **divergence(record("cold", name), record(phase, name)),
-            "cached": result["phases"][phase][name]["cached"],
-        }
+        f"{phase}.{name}": {**divergence(record("cold", name), record(phase, name)), "cached": result["phases"][phase][name]["cached"]}
         for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",)))
         for name in names
     }
     result["table"] = table
     result["failures"] += judge_cross(table)
-    print(
-        json.dumps(
-            {
-                "failures": result["failures"],
-                "table": {
-                    k: (round(v["mean"], 5), round(v["max"], 3), v["cached"])
-                    for k, v in table.items()
-                },
-            }
-        ),
-        flush=True,
-    )
+    print(json.dumps({"failures": result["failures"], "table": {k: (round(v["mean"], 5), round(v["max"], 3), v["cached"]) for k, v in table.items()}}), flush=True)
     if a.out:
         Path(a.out).write_text(json.dumps(result, indent=1))
     return 1 if result["failures"] else 0
@@ -260,9 +232,7 @@ def main() -> int:
     tok = prompt_len.load_tokenizer(a.model)
 
     def doc(marker: str, seed: int) -> str:
-        return prompt_len.build_text(
-            tok, document(marker, seed, a.ctx // 8), a.ctx - 64
-        )
+        return prompt_len.build_text(tok, document(marker, seed, a.ctx // 8), a.ctx - 64)
 
     # raw completions: the checkpoint ships no chat template (the server renders one itself), so the ids are exactly the text's
     def user(text):
@@ -286,17 +256,8 @@ def main() -> int:
     result: dict = {"ctx": a.ctx, "failures": [], "phases": {}}
     forced: dict[str, list[int]] = {}
     base = {"YUNSHU_APC_REFERENCE_MIN_GB": "0.05"}
-    copy_env = {
-        "YUNSHU_APC_REFERENCE_MIN_GB": "1000000",
-        "YUNSHU_APC_MEMORY_GB": "8",
-        "YUNSHU_APC_DISK": "0",
-    }
-    ref_env = {
-        **base,
-        "YUNSHU_APC_MEMORY_GB": "8",
-        "YUNSHU_APC_DISK": "1",
-        "YUNSHU_APC_DISK_CHUNKS": "0",
-    }
+    copy_env = {"YUNSHU_APC_REFERENCE_MIN_GB": "1000000", "YUNSHU_APC_MEMORY_GB": "8", "YUNSHU_APC_DISK": "0"}
+    ref_env = {**base, "YUNSHU_APC_MEMORY_GB": "8", "YUNSHU_APC_DISK": "1", "YUNSHU_APC_DISK_CHUNKS": "0"}
     small_env = {**ref_env, "YUNSHU_APC_MEMORY_GB": "0.5"}
 
     def write_plan(qdir: Path) -> None:
@@ -306,18 +267,9 @@ def main() -> int:
                 continue
             ids = ids_of(prompt)
             reqs.append(
-                {
-                    "wid": name,
-                    "tail": ids[-24:],
-                    "prompt_len": len(ids) - 8,
-                    "forced": forced[name],
-                    "ids": ids,
-                    "spec_widths": SPEC_WIDTHS,
-                }
+                {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids, "spec_widths": SPEC_WIDTHS}
             )
-        tmp = (
-            qdir / f"_plan.{threading.get_ident()}.tmp"
-        )  # the server re-reads the plan whenever it changes
+        tmp = qdir / f"_plan.{threading.get_ident()}.tmp"  # the server re-reads the plan whenever it changes
         tmp.write_text(json.dumps({"group": "plain", "reqs": reqs}))
         tmp.replace(qdir / "_plan.json")
 
@@ -326,16 +278,8 @@ def main() -> int:
             self.phase, self.qdir = phase, Path(a.work) / "qh" / phase
             self.qdir.mkdir(parents=True, exist_ok=True)
             write_plan(self.qdir)
-            os.environ.update(
-                env, PYTHONPATH=str(Path(tree) / "python"), QH_DIR=str(self.qdir)
-            )
-            self.p = probe.serve(
-                a.model,
-                a.port,
-                home,
-                os.path.join(a.work, f"{phase}.log"),
-                launcher=str(here / "qwen4_spec67_launch.py"),
-            )
+            os.environ.update(env, PYTHONPATH=str(Path(tree) / "python"), QH_DIR=str(self.qdir))
+            self.p = probe.serve(a.model, a.port, home, os.path.join(a.work, f"{phase}.log"), launcher=str(here / "qwen4_spec67_launch.py"))
             self.r: dict = {}
             result["phases"][phase] = self.r
 
@@ -347,9 +291,7 @@ def main() -> int:
                 key = tag or name
                 if name in forced and not rec.exists():
                     engaged = self.qdir / "_engage.json"
-                    raise SystemExit(
-                        f"{self.phase}.{key}: no teacher-forced record (hooks: {engaged.read_text() if engaged.exists() else None})"
-                    )
+                    raise SystemExit(f"{self.phase}.{key}: no teacher-forced record (hooks: {engaged.read_text() if engaged.exists() else None})")
                 elif rec.exists():
                     kept = self.qdir / f"{key}.npz"
                     rec.rename(kept)
@@ -382,32 +324,18 @@ def main() -> int:
         for name in ("first", "sib_b", "sib_c", "other"):
             s.ask(name)
         texts = {n: s.r[n]["text"] for n in prompts}
-        prompts["second"] = follow(
-            prompts["other"],
-            texts["other"],
-            "Now retell it from a different narrator. (S)",
-        )
+        prompts["second"] = follow(prompts["other"], texts["other"], "Now retell it from a different narrator. (S)")
         texts["second"] = s.ask("second")["text"]
-        prompts["third"] = follow(
-            prompts["second"],
-            texts["second"],
-            "Finally, write a reflective epilogue. (T)",
-        )
+        prompts["third"] = follow(prompts["second"], texts["second"], "Finally, write a reflective epilogue. (T)")
         texts["third"] = s.ask("third")["text"]
     for name, text in texts.items():
-        forced[name] = [int(t) for t in tok.encode(text, add_special_tokens=False)][
-            :FORCED
-        ]
+        forced[name] = [int(t) for t in tok.encode(text, add_special_tokens=False)][:FORCED]
     if any(len(f) < 32 for f in forced.values()):
-        result["failures"].append(
-            f"cold replies too short to score: { {n: len(f) for n, f in forced.items()} }"
-        )
+        result["failures"].append(f"cold replies too short to score: { {n: len(f) for n, f in forced.items()} }")
     with server("cold", a.branch, off) as s:
         for name in prompts:
             s.ask(name)
-    if result[
-        "failures"
-    ]:  # teacher forcing did not record: nothing after this could be judged
+    if result["failures"]:  # teacher forcing did not record: nothing after this could be judged
         print(json.dumps({"failures": result["failures"]}), flush=True)
         return 1
 
@@ -444,10 +372,7 @@ def main() -> int:
             s.ask(name)
 
     fresh_home()
-    with (
-        server("inflight", a.branch, small_env, 180) as s,
-        cf.ThreadPoolExecutor(2) as ex,
-    ):
+    with server("inflight", a.branch, small_env, 180) as s, cf.ThreadPoolExecutor(2) as ex:
         s.ask("first")
         fb, fc = ex.submit(s.ask, "sib_b"), ex.submit(s.ask, "sib_c")
         fb.result(), fc.result()
@@ -464,14 +389,9 @@ def main() -> int:
             if key.startswith("_") or "record" not in got:
                 continue
             name = key.removesuffix("_prefill").removesuffix("_restore")
-            table[f"{phase}.{key}"] = {
-                **divergence(record("cold", name), record(phase, key)),
-                "cached": got["cached"],
-            }
+            table[f"{phase}.{key}"] = {**divergence(record("cold", name), record(phase, key)), "cached": got["cached"]}
     result["table"] = table
-    deployed = [
-        v for k, v in table.items() if k.startswith("deployed_") and v["cached"]
-    ]
+    deployed = [v for k, v in table.items() if k.startswith("deployed_") and v["cached"]]
     if not deployed:
         result["failures"].append("the deployed tree restored nothing: no yardstick")
     else:
@@ -481,15 +401,9 @@ def main() -> int:
             phase = k.split(".")[0]
             if phase.startswith("branch_") or phase in ("warm", "restart", "inflight"):
                 if v["mean"] > limit:
-                    result["failures"].append(
-                        f"{k}: mean {v['mean']:.4f} above the deployed restores' {limit:.4f}"
-                    )
-            elif phase == "control" and not (
-                v["mean"] > max(3 * limit, 0.05) and v["cached"]
-            ):
-                result["failures"].append(
-                    f"{k}: the wrong state does not stand apart (mean {v['mean']:.4f})"
-                )
+                    result["failures"].append(f"{k}: mean {v['mean']:.4f} above the deployed restores' {limit:.4f}")
+            elif phase == "control" and not (v["mean"] > max(3 * limit, 0.05) and v["cached"]):
+                result["failures"].append(f"{k}: the wrong state does not stand apart (mean {v['mean']:.4f})")
     for phase, names in PATHS.items():
         got = result["phases"][phase].get("_counters", {})
         missing = [n for n in names if not got.get(n)]
@@ -502,16 +416,7 @@ def main() -> int:
             {
                 "failures": result["failures"],
                 "limit": result.get("limit"),
-                "table": {
-                    k: (
-                        round(v["mean"], 5),
-                        round(v["max"], 3),
-                        round(v["top1"], 3),
-                        v["n"],
-                        v["cached"],
-                    )
-                    for k, v in table.items()
-                },
+                "table": {k: (round(v["mean"], 5), round(v["max"], 3), round(v["top1"], 3), v["n"], v["cached"]) for k, v in table.items()},
                 "control_changed": result["control_changed"],
             }
         ),

@@ -58,9 +58,7 @@ def differing(served: list[list[int]], unbounded: list[list[int]]) -> list[int]:
     """Indexes of the replies that differ between the two arms (a missing reply differs)."""
     n = max(len(served), len(unbounded))
     return [
-        i
-        for i in range(n)
-        if served[i : i + 1] != unbounded[i : i + 1] or not served[i]
+        i for i in range(n) if served[i : i + 1] != unbounded[i : i + 1] or not served[i]
     ]
 
 
@@ -91,9 +89,7 @@ def replies(model, tok, grammar_module) -> list[list[int]]:
             row = guide.mask()
             if row is not None:
                 bits = np.unpackbits(row.view(np.uint8), bitorder="little")
-                keep = np.zeros(
-                    logits.shape[0], dtype=bool
-                )  # ids past the grammar: never
+                keep = np.zeros(logits.shape[0], dtype=bool)  # ids past the grammar: never
                 width = min(len(bits), len(keep))
                 keep[:width] = bits[:width].astype(bool)
                 allowed = mx.array(keep)

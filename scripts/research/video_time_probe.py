@@ -18,19 +18,8 @@ import sys
 from pathlib import Path
 
 # second -> BGR of the card on the frame at that second (0,0,0: no card, a white frame)
-CARDS = {
-    2: (0, 0, 255),
-    6: (255, 255, 255),
-    10: (0, 255, 0),
-    14: (255, 255, 255),
-    18: (255, 0, 0),
-}
-NAMES = {
-    (0, 0, 255): "red",
-    (255, 255, 255): "nothing",
-    (0, 255, 0): "green",
-    (255, 0, 0): "blue",
-}
+CARDS = {2: (0, 0, 255), 6: (255, 255, 255), 10: (0, 255, 0), 14: (255, 255, 255), 18: (255, 0, 0)}
+NAMES = {(0, 0, 255): "red", (255, 255, 255): "nothing", (0, 255, 0): "green", (255, 0, 0): "blue"}
 SECONDS = (2, 6, 10, 14, 18)
 
 
@@ -87,29 +76,16 @@ async def run(model: str, out: Path) -> dict:
     url = f"file://{clip}"
     eng = Engine(model)
     await asyncio.to_thread(eng.load)
-    result: dict = {
-        "model": model,
-        "clip": str(clip),
-        "clip_bytes": clip.stat().st_size,
-        "expected": {str(s): NAMES[c] for s, c in CARDS.items()},
-    }
+    result: dict = {"model": model, "clip": str(clip), "clip_bytes": clip.stat().st_size, "expected": {str(s): NAMES[c] for s, c in CARDS.items()}}
     # "no_video" is the control: if the model names a colour there too, the clip never reached it
     for shape in ("no_video", "clip_alone", "clip_with_a_picture"):
         answers = {}
         for second in SECONDS:
             parts: list[dict] = [
-                {
-                    "type": "text",
-                    "text": f"What colour is the card shown at second {second} of the clip? Say the colour.",
-                }
+                {"type": "text", "text": f"What colour is the card shown at second {second} of the clip? Say the colour."}
             ]
             if shape == "clip_with_a_picture":
-                parts.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": _png(media / "s144_grey.png")},
-                    }
-                )
+                parts.append({"type": "image_url", "image_url": {"url": _png(media / "s144_grey.png")}})
             if shape != "no_video":
                 parts.append({"type": "video_url", "video_url": {"url": url}})
             answers[str(second)] = await ask(eng, [{"role": "user", "content": parts}])
@@ -121,11 +97,7 @@ def main() -> int:
     model, out = sys.argv[1], Path(sys.argv[2])
     result = asyncio.run(run(model, out))
     print("VIDEO_RESULT " + json.dumps(result, ensure_ascii=False))
-    got = [
-        a["text"]
-        for shape in ("no_video", "clip_alone", "clip_with_a_picture")
-        for a in result[shape].values()
-    ]
+    got = [a["text"] for shape in ("no_video", "clip_alone", "clip_with_a_picture") for a in result[shape].values()]
     return 0 if got and all(g.strip() for g in got) else 1
 
 

@@ -26,9 +26,7 @@ from yunshu_verify import paths as host  # noqa: E402  (machine paths: one sourc
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 MATRIX = ROOT / "python" / "yunshu_engine" / "path_matrix.json"
-JOB_TOKEN = re.compile(
-    r"\b((?:modv2|modm|verify2|ab|omni|pm|p5|ctx1m|t1|gap)[a-z0-9]*-[a-z0-9][a-z0-9.\-]*|1[0-2]\d\d-\d{6}-\d\d-[a-z0-9.\-]+)"
-)
+JOB_TOKEN = re.compile(r"\b((?:modv2|modm|verify2|ab|omni|pm|p5|ctx1m|t1|gap)[a-z0-9]*-[a-z0-9][a-z0-9.\-]*|1[0-2]\d\d-\d{6}-\d\d-[a-z0-9.\-]+)")
 
 
 def covering_cells() -> dict[tuple[str, str], list[str]]:
@@ -43,10 +41,7 @@ def covering_cells() -> dict[tuple[str, str], list[str]]:
     return out
 
 
-PACKED_FAMILIES = (
-    "qwen3_5",
-    "qwen4_exp",
-)  # the packed layers (column batch); every other family runs the generic / dense layer (column generic)
+PACKED_FAMILIES = ("qwen3_5", "qwen4_exp")  # the packed layers (column batch); every other family runs the generic / dense layer (column generic)
 
 
 def column_models(column: str) -> set[str]:
@@ -63,9 +58,7 @@ def column_models(column: str) -> set[str]:
     return out
 
 
-def store_runs(
-    db: Path, cell_ids: list[str], models: set[str] | None = None
-) -> list[dict]:
+def store_runs(db: Path, cell_ids: list[str], models: set[str] | None = None) -> list[dict]:
     if not cell_ids or not db.exists():
         return []
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -93,10 +86,7 @@ def store_runs(
 def job_ids(gpuq: Path) -> dict[str, str]:
     """label (and id) -> job id for every job that finished done with rc 0 (a cited job that failed proves nothing)."""
     out: dict[str, str] = {}
-    for f in [
-        *(gpuq / "jobs").glob("*.json"),
-        *(gpuq / "jobs" / "archive").glob("*.json"),
-    ]:
+    for f in [*(gpuq / "jobs").glob("*.json"), *(gpuq / "jobs" / "archive").glob("*.json")]:
         try:
             j = json.loads(f.read_text())
         except (OSError, ValueError):
@@ -133,11 +123,7 @@ def main(argv=None) -> int:
         for col, cell in feat["cells"].items():
             if cell["s"] != "engaged":
                 continue
-            run = store_runs(
-                Path(a.store) / "index.sqlite",
-                cover.get((fid, col), []),
-                column_models(col),
-            ) + cited_jobs(cell.get("why", ""), jobs)
+            run = store_runs(Path(a.store) / "index.sqlite", cover.get((fid, col), []), column_models(col)) + cited_jobs(cell.get("why", ""), jobs)
             if run:
                 cell["run"] = run
                 proven += 1

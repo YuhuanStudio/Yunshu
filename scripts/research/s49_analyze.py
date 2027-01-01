@@ -46,9 +46,7 @@ def _epoch_from_line(line: str, day_anchor: float) -> float | None:
     if m:
         hh, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3))
         lt = time.localtime(day_anchor)
-        return time.mktime(
-            (lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, ss, 0, 0, -1)
-        ) + _frac(m.group(4))
+        return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, ss, 0, 0, -1)) + _frac(m.group(4))
     return None
 
 
@@ -58,22 +56,12 @@ def _load_arm(d: Path) -> dict:
         for line in (d / "iterations.jsonl").read_text().splitlines()
         if line.strip()
     ]
-    log = (
-        (d / "server.log").read_text(errors="replace").splitlines()
-        if (d / "server.log").exists()
-        else []
-    )
+    log = (d / "server.log").read_text(errors="replace").splitlines() if (d / "server.log").exists() else []
     raises = [ln for ln in log if RAISE_RE.search(ln)]
     releases = [ln for ln in log if RELEASE_RE.search(ln)]
     anchor = time.time()
-    raise_ts = [
-        t for t in (_epoch_from_line(ln, anchor) for ln in raises) if t is not None
-    ]
-    summary = (
-        json.loads((d / "summary.json").read_text())
-        if (d / "summary.json").exists()
-        else {}
-    )
+    raise_ts = [t for t in (_epoch_from_line(ln, anchor) for ln in raises) if t is not None]
+    summary = json.loads((d / "summary.json").read_text()) if (d / "summary.json").exists() else {}
     return {
         "recs": recs,
         "raises": len(raises),
@@ -162,9 +150,7 @@ def main() -> int:
                     continue
                 if any(send - 0.45 <= t <= send + 0.6 for t in A["raise_ts"]):
                     hit += 1
-            print(
-                f"  A iterations with a raise overlapping the arrival window: {hit}/{len(ra)}"
-            )
+            print(f"  A iterations with a raise overlapping the arrival window: {hit}/{len(ra)}")
         print()
 
     # outcome-3 decision helper: the ladder medians, main vs fix

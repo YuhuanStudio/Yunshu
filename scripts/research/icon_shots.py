@@ -29,11 +29,7 @@ def settle(page, seconds: float = 6.0) -> None:
 
 
 def open_menu(page) -> bool:
-    for sel in (
-        'button:has-text("Test model")',
-        'button[role="combobox"]',
-        '[role="combobox"]',
-    ):
+    for sel in ('button:has-text("Test model")', 'button[role="combobox"]', '[role="combobox"]'):
         loc = page.locator(sel).first
         if loc.count():
             try:
@@ -61,9 +57,7 @@ def run(playwright, label: str, port: int, out: Path) -> dict:
             settle(page, 3)
         facts = page.evaluate(COLLECT_JS)
         if name == "search_providers":
-            page.locator(
-                '[data-testid="search-provider-brave"]'
-            ).scroll_into_view_if_needed()
+            page.locator('[data-testid="search-provider-brave"]').scroll_into_view_if_needed()
             time.sleep(1)
         page.screenshot(path=str(out / f"{label}_{name}.png"))
         result[name] = {**summarize(facts), "menu_opened": opened}

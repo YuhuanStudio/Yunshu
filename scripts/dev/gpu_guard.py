@@ -43,9 +43,7 @@ ALLOWED = re.compile(
 
 # Parallel pytest (xdist) on the M5 outside gpuq / m3run: its workers reached 6-14 GB RSS each and, beside a Flash-Next A/B load,
 # pushed the host to 56 GB of swap (2026-11-20 ci-local `pytest tests/unit -n 12`). Serial pytest stays allowed.
-XDIST = re.compile(
-    r"\bpytest\b.*?(?:\s-n\s*(?:auto|logical|[2-9]|\d{2,})\b|\s-n=?(?:auto|logical|[2-9]|\d{2,})\b|\s--(?:numprocesses|dist)\b)"
-)
+XDIST = re.compile(r"\bpytest\b.*?(?:\s-n\s*(?:auto|logical|[2-9]|\d{2,})\b|\s-n=?(?:auto|logical|[2-9]|\d{2,})\b|\s--(?:numprocesses|dist)\b)")
 GATED = re.compile(r"\bgpuq\b|\bm3run\b")
 
 SPLIT = re.compile(r"&&|\|\||[;|\n]")
@@ -53,9 +51,7 @@ SPLIT = re.compile(r"&&|\|\||[;|\n]")
 
 # A plain git command only reads its arguments as paths and text ("git commit -- python scripts/research/x.py" runs
 # nothing), unless it is told to run something or the shell runs something inside it.
-PLAIN_GIT = re.compile(
-    r"^\s*git(?:\s+-C\s+\S+)*\s+(?:add|commit|diff|log|show|status|checkout|restore|rm|mv|grep|blame)\b"
-)
+PLAIN_GIT = re.compile(r"^\s*git(?:\s+-C\s+\S+)*\s+(?:add|commit|diff|log|show|status|checkout|restore|rm|mv|grep|blame)\b")
 # ">(" and "<(" run a command; with a heredoc ("<<") the whole command is one segment, so a later line could run one
 SHELL_RUNS = re.compile(r"\$\(|`|[<>]\(|<<|(?<![>&<])&(?![>&\d])")
 

@@ -21,7 +21,8 @@ from yunshu_engine import settings
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
 
-EVIDENCE = {}
+EVIDENCE = {
+}
 
 
 def plan():

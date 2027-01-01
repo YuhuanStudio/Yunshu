@@ -15,10 +15,8 @@ from pathlib import Path
 
 VERSION = "v1"
 import sys
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
-
 CORPUS_ROOT = host.KLD_CORPUS
 MANIFEST = Path(__file__).with_name("manifest.json")
 REPO = Path(host.MAIN_CHECKOUT)

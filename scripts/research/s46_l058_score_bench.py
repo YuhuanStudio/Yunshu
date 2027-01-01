@@ -19,10 +19,7 @@ import mlx.core as mx
 from yunshu_engine.arch.qwen4.kernels import qsa_fused_select as fs
 from yunshu_engine.arch.qwen4.kernels import qsa_zen_select as zs
 
-HEADS, D = (
-    4,
-    128,
-)  # the indexer geometry the module docstring names (M = 32 rows x 4 heads, D = 128)
+HEADS, D = 4, 128  # the indexer geometry the module docstring names (M = 32 rows x 4 heads, D = 128)
 TOP_K = 512
 DIVISOR = float(D) ** 0.5  # the contract: score / sqrt(head_dim)
 REPS = 20
@@ -51,12 +48,8 @@ def main() -> None:
             b = fs.select_tiled(query, keys, complete, TOP_K, DIVISOR)
             mx.eval(a, b)
             same = bool((a == b).all().item())
-            zen_ms = timeit(
-                lambda: zs.zen_select(query, keys, complete, TOP_K, DIVISOR)
-            )
-            tiled_ms = timeit(
-                lambda: fs.select_tiled(query, keys, complete, TOP_K, DIVISOR)
-            )
+            zen_ms = timeit(lambda: zs.zen_select(query, keys, complete, TOP_K, DIVISOR))
+            tiled_ms = timeit(lambda: fs.select_tiled(query, keys, complete, TOP_K, DIVISOR))
             row = {
                 "blocks": blocks,
                 "rows": T,

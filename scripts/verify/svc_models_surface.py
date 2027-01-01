@@ -13,15 +13,7 @@ import urllib.request
 
 PORT, OUT = sys.argv[1], sys.argv[2]
 BASE = f"http://localhost:{PORT}"
-VOLATILE = {
-    "created",
-    "created_at",
-    "modified_at",
-    "expires_at",
-    "uptime",
-    "load_duration",
-    "total_duration",
-}
+VOLATILE = {"created", "created_at", "modified_at", "expires_at", "uptime", "load_duration", "total_duration"}
 
 
 def call(path: str, body: dict | None = None, headers: dict | None = None):
@@ -49,11 +41,7 @@ out = {
     "/v1/models/{id}": clean(call(f"/v1/models/{mid}")),
     "/api/tags": clean(call("/api/tags")),
     "/api/show": clean(call("/api/show", {"model": mid})),
-    "anthropic /v1/models": clean(
-        call(
-            "/v1/models", headers={"anthropic-version": "2023-06-01", "x-api-key": "x"}
-        )
-    ),
+    "anthropic /v1/models": clean(call("/v1/models", headers={"anthropic-version": "2023-06-01", "x-api-key": "x"})),
 }
 json.dump(out, open(OUT, "w"), indent=1, sort_keys=True)
 print("JSON", json.dumps(out, sort_keys=True))

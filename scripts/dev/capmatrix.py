@@ -24,12 +24,7 @@ MATRIX = Path(__file__).with_name("capmatrix.json")
 NEEDLE = "PX-7741-QUARTZ"
 DOC_WORD = "BAMBOO"  # the word printed on the document page (vision_document_page)
 VIDEO_RGB = (255, 0, 0)  # the colour every frame of the clip carries (vision_video)
-CONCURRENT = (
-    "ORCHID",
-    "MARBLE",
-    "QUARTZ",
-    "BEACON",
-)  # four rows asked at once (concurrent_four)
+CONCURRENT = ("ORCHID", "MARBLE", "QUARTZ", "BEACON")  # four rows asked at once (concurrent_four)
 
 
 # ---------------------------------------------------------------- transport
@@ -277,9 +272,7 @@ def _vid_b64() -> str:
     path = os.path.join(tempfile.mkdtemp(prefix="capmatrix-"), "clip.mp4")
     w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), 4.0, (64, 64))
     if not w.isOpened():
-        raise RuntimeError(
-            "cv2 cannot write an mp4 here; the video row cannot be built"
-        )
+        raise RuntimeError("cv2 cannot write an mp4 here; the video row cannot be built")
     for _ in range(4):
         # cv2 takes BGR. Writing VIDEO_RGB straight in stored it as blue, and every model that
         # answered the clip's real colour was failed for it (MiniCPM-V-4.6 and -4.7 both said "Blue").
@@ -439,9 +432,9 @@ def s_cache(cl, row):
         u = r["json"].get("usage") or {}
         cached.append((u.get("prompt_tokens_details") or {}).get("cached_tokens"))
     warm = [c for c in cached[1:] if isinstance(c, int) and c > 0]
-    return (len(warm) == len(cached) - 1 and len(cached) >= 2 and not cached[0]), {
-        "cached_tokens": cached
-    }
+    return (
+        len(warm) == len(cached) - 1 and len(cached) >= 2 and not cached[0]
+    ), {"cached_tokens": cached}
 
 
 def s_long(cl, row):
@@ -449,9 +442,7 @@ def s_long(cl, row):
         cl,
         long_doc(row.get("lines", 2600))
         + "\n\nWhat is the maintenance access code? Reply with the code only.",
-        max_tokens=row.get(
-            "max_tokens", 768
-        ),  # room for a model whose template always reasons
+        max_tokens=row.get("max_tokens", 768),  # room for a model whose template always reasons
     )
     if r["status"] != 200:
         return False, f"status {r['status']} {str(r['json'])[:120]}"
@@ -463,9 +454,7 @@ def s_long(cl, row):
         "text": _text(r)[:60],
         "finish": _choice(r).get("finish_reason"),
         "completion_tokens": (r["json"].get("usage") or {}).get("completion_tokens"),
-        "reasoning": str(_choice(r).get("message", {}).get("reasoning_content") or "")[
-            :60
-        ],
+        "reasoning": str(_choice(r).get("message", {}).get("reasoning_content") or "")[:60],
     }
 
 
@@ -505,13 +494,7 @@ _NOISE = {
     "model",
     "output_text",
 }
-SCRIPTS = {
-    "seed": s_seed,
-    "cancel": s_cancel,
-    "cache": s_cache,
-    "long": s_long,
-    "conc": s_conc,
-}
+SCRIPTS = {"seed": s_seed, "cancel": s_cancel, "cache": s_cache, "long": s_long, "conc": s_conc}
 
 
 # ---------------------------------------------------------------- running

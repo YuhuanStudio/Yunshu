@@ -44,15 +44,7 @@ def _sysctl_num(name: str) -> float:
     """A numeric sysctl, cached for the life of the process (the machine does not change); 0 when unreadable."""
     if name not in _HW:
         try:
-            _HW[name] = float(
-                subprocess.run(
-                    ["sysctl", "-n", name],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    timeout=5,
-                ).stdout
-            )
+            _HW[name] = float(subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, check=True, timeout=5).stdout)
         except (OSError, subprocess.SubprocessError, ValueError):
             _HW[name] = 0.0
     return _HW[name]

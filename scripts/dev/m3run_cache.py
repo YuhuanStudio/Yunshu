@@ -30,10 +30,7 @@ from m3run_guard import mentions_pytest
 
 TAIL_KEEP = 40
 SUMMARY = re.compile(r"^=* ?(?:\d+ \w+(?:, )?)+.* in [\d.]+s", re.M)
-BAD = re.compile(
-    r"\b[1-9]\d* (?:failed|errors?)\b|SKIP BUDGET EXCEEDED|NOTHING RAN|interrupted",
-    re.I,
-)
+BAD = re.compile(r"\b[1-9]\d* (?:failed|errors?)\b|SKIP BUDGET EXCEEDED|NOTHING RAN|interrupted", re.I)
 
 
 def cache_dir() -> Path:
@@ -59,9 +56,7 @@ def model_identity(spec: str) -> str:
         for f in sorted(root.rglob("*")):
             if not f.is_dir():
                 st = f.stat()
-                files.append(
-                    f"{f.relative_to(root)}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}"
-                )
+                files.append(f"{f.relative_to(root)}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}")
     except OSError as exc:
         raise UnknownInputError(f"model {spec!r}: {exc}") from exc
     if not files:
@@ -69,13 +64,7 @@ def model_identity(spec: str) -> str:
     return "\0".join([rel, *files])
 
 
-def key(
-    tree: str,
-    also: Sequence[str],
-    models: Sequence[str],
-    helper: str,
-    argv: Sequence[str],
-) -> str:
+def key(tree: str, also: Sequence[str], models: Sequence[str], helper: str, argv: Sequence[str]) -> str:
     for what, value in (("tree", tree), ("helper models", helper)):
         if not value:
             raise UnknownInputError(what)
@@ -83,14 +72,7 @@ def key(
         if not all(a.partition("=")):
             raise UnknownInputError(f"also-tree {a!r}")
     h = hashlib.sha256()
-    parts = (
-        "2",
-        tree,
-        "\0".join(sorted(also)),
-        "\2".join(sorted(map(model_identity, models))),
-        helper,
-        "\0".join(argv),
-    )
+    parts = ("2", tree, "\0".join(sorted(also)), "\2".join(sorted(map(model_identity, models))), helper, "\0".join(argv))
     for part in parts:
         h.update(part.encode() + b"\1")
     return h.hexdigest()[:32]
@@ -135,40 +117,25 @@ def main(args: list[str] | None = None) -> int:
     try:
         path = cache_dir() / f"{key(o.tree, o.also, o.model, o.helper, argv)}.json"
     except UnknownInputError as exc:
-        print(
-            f"m3run: result cache off, an input cannot be identified: {exc}",
-            file=sys.stderr,
-        )
+        print(f"m3run: result cache off, an input cannot be identified: {exc}", file=sys.stderr)
         return 1 if sub == "get" else 0
     if sub == "get":
         rec = get(path) if mentions_pytest(argv) else None
         if rec is None:
             return 1
         if not o.accept_cached:
-            print(
-                "m3run: cached evidence is not an independent run; rerunning (use --accept-cached to acknowledge reuse, --repeat N for stability)",
-                file=sys.stderr,
-            )
+            print("m3run: cached evidence is not an independent run; rerunning (use --accept-cached to acknowledge reuse, --repeat N for stability)", file=sys.stderr)
             return 1
         age = int(time.time() - rec["finished"])
-        print(
-            f"m3run: CACHED PASS, no helper run: tree {o.tree[:12]} passed {age // 60} min ago (job {rec['job']}, {rec['seconds']}s). Replaying its tail:",
-            file=sys.stderr,
-        )
+        print(f"m3run: CACHED PASS, no helper run: tree {o.tree[:12]} passed {age // 60} min ago (job {rec['job']}, {rec['seconds']}s). Replaying its tail:", file=sys.stderr)
         print(rec["tail"])
         return 0
     tail = Path(o.tail_file).read_text(errors="replace") if o.tail_file else ""
     if not is_pass(argv, o.rc, tail):
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    rec = {
-        "tree": o.tree,
-        "job": o.job,
-        "seconds": o.seconds,
-        "finished": time.time(),
-        "argv": argv,
-        "tail": "\n".join(tail.splitlines()[-TAIL_KEEP:]),
-    }
+    rec = {"tree": o.tree, "job": o.job, "seconds": o.seconds, "finished": time.time(), "argv": argv,
+           "tail": "\n".join(tail.splitlines()[-TAIL_KEEP:])}
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(rec))
     tmp.replace(path)

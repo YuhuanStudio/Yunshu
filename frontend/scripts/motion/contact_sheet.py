@@ -29,9 +29,7 @@ def first_change(fr: list[tuple[int, Path]]) -> int:
     return 0
 
 
-def pick(
-    fr: list[tuple[int, Path]], n: int, window: int | None
-) -> list[tuple[int, Path]]:
+def pick(fr: list[tuple[int, Path]], n: int, window: int | None) -> list[tuple[int, Path]]:
     i0 = first_change(fr)
     t0 = fr[i0][0]
     t1 = fr[-1][0] if window is None else min(fr[-1][0], t0 + window)
@@ -43,9 +41,7 @@ def pick(
     return out
 
 
-def sheet(
-    rows: list[tuple[str, list[tuple[int, Path]]]], width: int, out: Path
-) -> None:
+def sheet(rows: list[tuple[str, list[tuple[int, Path]]]], width: int, out: Path) -> None:
     th = None
     tiles = []
     for _, picked in rows:
@@ -77,40 +73,20 @@ def sheet(
 def main() -> None:
     root = Path(sys.argv[1])
     n = int(sys.argv[sys.argv.index("--n") + 1]) if "--n" in sys.argv else 8
-    window = (
-        int(sys.argv[sys.argv.index("--window-ms") + 1])
-        if "--window-ms" in sys.argv
-        else 720
-    )
+    window = int(sys.argv[sys.argv.index("--window-ms") + 1]) if "--window-ms" in sys.argv else 720
     labels = [l for l in ("before", "after") if (root / l).is_dir()]
-    cases = sorted(
-        {
-            p.relative_to(root / l).parts[:2]
-            for l in labels
-            for p in (root / l).glob("*/*")
-            if p.is_dir()
-        }
-    )
+    cases = sorted({p.relative_to(root / l).parts[:2] for l in labels for p in (root / l).glob("*/*") if p.is_dir()})
     for scenario, tag in cases:
         rows = []
         for l in labels:
             d = root / l / scenario / tag
             fr = frames(d) if d.is_dir() else []
             if len(fr) > 1:
-                long = scenario in {
-                    "skeleton-arrival",
-                    "live-1hz",
-                    "engine-restart",
-                    "playground-streaming",
-                }
+                long = scenario in {"skeleton-arrival", "live-1hz", "engine-restart", "playground-streaming"}
                 rows.append((l, pick(fr, n, None if long else window)))
         if rows:
             vp = int(tag.rsplit("-", 1)[1])
-            sheet(
-                rows,
-                190 if vp == 390 else 300,
-                root / "sheets" / f"{scenario}-{tag}.png",
-            )
+            sheet(rows, 190 if vp == 390 else 300, root / "sheets" / f"{scenario}-{tag}.png")
             print("sheet", scenario, tag)
 
 

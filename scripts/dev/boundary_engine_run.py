@@ -43,9 +43,7 @@ class Finder:
 
 
 def allowlist() -> dict[str, list[str]]:
-    spec = importlib.util.spec_from_file_location(
-        "boundaries", ROOT / "tests/unit/test_import_boundaries.py"
-    )
+    spec = importlib.util.spec_from_file_location("boundaries", ROOT / "tests/unit/test_import_boundaries.py")
     mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     return mod.ENGINE_TO_GATEWAY  # type: ignore[no-any-return]
@@ -59,9 +57,7 @@ async def run(model: str, tokens: int) -> dict:
     await engine.start()
     n, out = 0, ""
     async for ev in engine.generate_stream(
-        messages=[{"role": "user", "content": "Say hello in five words."}],
-        max_tokens=tokens,
-        temperature=0,
+        messages=[{"role": "user", "content": "Say hello in five words."}], max_tokens=tokens, temperature=0
     ):
         n += 1
         out += str(getattr(ev, "text", "") or "")
@@ -83,12 +79,7 @@ def main(argv=None) -> int:
     seen = {k: sorted(v) for k, v in hits.items()}
     allow = allowlist()
     new = {k: v for k, v in seen.items() if sorted(set(v) - set(allow.get(k, ())))}
-    print(
-        "RESULT "
-        + json.dumps(
-            {"generated": ok, "result": res, "importers": seen, "not_allowlisted": new}
-        )
-    )
+    print("RESULT " + json.dumps({"generated": ok, "result": res, "importers": seen, "not_allowlisted": new}))
     return 0 if ok and not new else 1
 
 

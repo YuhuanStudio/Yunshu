@@ -31,9 +31,7 @@ def plan(unit_dir: Path = REPO / "tests" / "unit") -> list[tuple[str, str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument(
-        "--counts", action="store_true", help="print only the per-tier counts"
-    )
+    ap.add_argument("--counts", action="store_true", help="print only the per-tier counts")
     args = ap.parse_args()
     moves = plan()
     counts = Counter(dst.split("/")[2] for _, dst in moves)

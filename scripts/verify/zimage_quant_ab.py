@@ -18,10 +18,8 @@ import sys
 import time
 
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
-
 MODEL = host.ZIMAGE_MODEL
 PROMPTS = [
     "a red apple on a wooden table, studio light",
@@ -98,9 +96,7 @@ def cmd_compare(a) -> int:
         x = np.asarray(Image.open(f"{a.before}/p{i}.png").convert("RGB"))
         y = np.asarray(Image.open(f"{a.after}/p{i}.png").convert("RGB"))
         ps = _psnr(x, y)
-        print(
-            f"p{i}: PSNR {ps} dB, time {cb['s']}s -> {ca['s']}s, sha {cb['sha']} / {ca['sha']}"
-        )
+        print(f"p{i}: PSNR {ps} dB, time {cb['s']}s -> {ca['s']}s, sha {cb['sha']} / {ca['sha']}")
         if ps < 30:
             bad = True
     print("FAILED (PSNR < 30 dB)" if bad else "PASS")

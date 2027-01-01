@@ -42,7 +42,9 @@ from yunshu_verify import paths as host  # noqa: E402  (machine paths: one sourc
 from yunshu_verify.psrun import ps_run  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-DEFAULT_VERIFY_ROOT = Path(os.environ.get("YV_ROOT", str(host.BUILD_ROOT / "verify")))
+DEFAULT_VERIFY_ROOT = Path(
+    os.environ.get("YV_ROOT", str(host.BUILD_ROOT / "verify"))
+)
 RUN_WINDOW_S = 24 * 3600
 MAIN = "main"
 
