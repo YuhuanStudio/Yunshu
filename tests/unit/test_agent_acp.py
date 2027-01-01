@@ -723,3 +723,41 @@ def test_opencode_shows_what_it_would_change_before_anybody_allows_it():
     }
     shown = change_of(called, args_of(called))
     assert shown and "-a = 1" in shown and "+a = 2" in shown
+
+
+@pytest.mark.parametrize("path", ["src/a.py", "../outside.py", ".git/config"])
+async def test_opencode_permission_filepath_obeys_edit_scope(tmp_path, path):
+    """Permission requests use ``filepath``, not the tool call's ``filePath`` spelling."""
+    spec_ = SessionSpec(
+        "opencode", tmp_path, "m", "http://127.0.0.1:1", auto_approve_edits=True
+    )
+    out = []
+    process = AcpProcess(spec_, out.append, ["opencode"], TABLE["opencode"])
+    process._turn = True
+    call = {
+        "toolCallId": "edit-1",
+        "kind": "edit",
+        "title": "edit",
+        "rawInput": {"filepath": path, "diff": "@@ -1 +1 @@\n-old\n+new\n"},
+    }
+    # Locations can describe the old tool context; every argument path must be checked too.
+    if path != "src/a.py":
+        call["locations"] = [{"path": "src/a.py"}]
+    waiting = asyncio.create_task(
+        process._permission(call, [("allow_once", "ok"), ("reject_once", "no")])
+    )
+    await asyncio.sleep(0)
+    try:
+        if path == "src/a.py":
+            assert waiting.done(), (
+                "an ordinary project edit should use the saved permission"
+            )
+            assert await waiting == "ok"
+            assert not asks(out)
+        else:
+            assert asks(out), "a path outside the edit scope must ask"
+            await process.answer(asks(out)[0]["id"], "reject")
+            assert await waiting == "no"
+    finally:
+        process._drop_permissions()
+        await waiting

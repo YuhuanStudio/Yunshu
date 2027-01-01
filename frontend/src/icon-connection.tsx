@@ -3,6 +3,7 @@ import {
   type ImgHTMLAttributes,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -107,13 +108,14 @@ function notifySiteIcons() {
 function siteIconFor(
   connection: Connection | null,
   domain: string,
+  load: boolean,
 ): string | undefined {
   if (!connection || !domain) return undefined;
   const key = JSON.stringify([connection.baseUrl, connection.token, domain]);
   const hit = siteIcons.get(key);
   if (hit !== undefined)
     return hit ? siteAddress(connection, domain) : undefined;
-  if (siteIconPending.has(key)) return undefined;
+  if (!load || siteIconPending.has(key)) return undefined;
   siteIconPending.add(key);
   const headers = new Headers();
   if (connection.token.trim())
@@ -142,7 +144,11 @@ function siteIconFor(
         const oldest = siteIcons.keys().next().value;
         if (oldest !== undefined) {
           const old = siteIcons.get(oldest);
-          if (old) URL.revokeObjectURL(old);
+          if (old) {
+            URL.revokeObjectURL(old);
+            for (const [address, held] of heldPictures)
+              if (held === old) heldPictures.delete(address);
+          }
           siteIcons.delete(oldest);
         }
       }
@@ -156,6 +162,15 @@ function siteIconFor(
 /** Subscribe the calling component to site icon loads; returns the lookup for a domain. */
 export function useSiteIcons(): (domain: string) => string | undefined {
   const connection = useContext(IconConnection);
+  const requested = useRef(new Set<string>());
+  const wanted = new Map<string, string>();
+  useEffect(() => {
+    for (const [key, domain] of wanted) {
+      if (requested.current.has(key)) continue;
+      requested.current.add(key);
+      siteIconFor(connection, domain, true);
+    }
+  });
   useSyncExternalStore(
     (listener) => {
       siteIconListeners.add(listener);
@@ -163,5 +178,16 @@ export function useSiteIcons(): (domain: string) => string | undefined {
     },
     () => siteIconVersion,
   );
-  return (domain) => siteIconFor(connection, domain);
+  return (domain) => {
+    const key = JSON.stringify([
+      connection?.baseUrl,
+      connection?.token,
+      domain,
+    ]);
+    wanted.set(key, domain);
+    // More visible sites than the cache holds must settle on the fallback for the evicted ones, not fetch each other
+    // out forever. Each mounted reader asks once; remounting it may try an evicted site again.
+    // Loads start after a committed render: a suspended first render may be discarded along with its request ledger.
+    return siteIconFor(connection, domain, false);
+  };
 }
