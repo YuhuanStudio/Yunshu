@@ -48,16 +48,15 @@ test("the docs home renders in the console language with the page tree", async (
 }) => {
   const errors = await open(page, "docs");
   await expect(article(page).getByRole("heading", { level: 1 })).toHaveText(
-    "簡介",
+    "Yunshu 是什麼",
   );
   const nav = page.getByTestId("docs-nav");
   await expect(
     nav.getByRole("link", { name: "Chat completions" }),
   ).toBeVisible();
-  await expect(nav.getByRole("link", { name: "簡介" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(
+    nav.getByRole("link", { name: "Yunshu 是什麼" }),
+  ).toHaveAttribute("aria-current", "page");
   expect(errors).toEqual([]);
 });
 
@@ -90,8 +89,8 @@ test("the sidebar and in-page links navigate between pages", async ({
 test("English pages open on a heading anchor and scroll to it", async ({
   page,
 }) => {
-  await open(page, "docs/api/overview?h=authentication", "en");
-  const heading = page.locator("#authentication");
+  await open(page, "docs/api/overview?h=read-errors", "en");
+  const heading = page.locator("#read-errors");
   await expect(heading).toBeVisible();
   await expect
     .poll(async () => (await heading.boundingBox())?.y ?? 9999)
@@ -104,7 +103,7 @@ test("English pages open on a heading anchor and scroll to it", async ({
 test("tabs switch the example language and code is highlighted lazily", async ({
   page,
 }) => {
-  await open(page, "docs/api/chat-completions", "en");
+  await open(page, "docs/getting-started/quickstart", "en");
   const python = page.getByRole("tab", { name: "Python" }).first();
   await python.click();
   await expect(python).toHaveAttribute("data-state", "active");
@@ -119,7 +118,7 @@ test("unknown pages say so and link back", async ({ page }) => {
   await page.getByRole("link", { name: "回到文件首頁" }).click();
   await expect(page).toHaveURL(/#\/docs$/);
   await expect(article(page).getByRole("heading", { level: 1 })).toHaveText(
-    "簡介",
+    "Yunshu 是什麼",
   );
 });
 

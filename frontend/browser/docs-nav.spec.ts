@@ -4,7 +4,7 @@ import { installEngine } from "./support/chat-fixture";
 // Docs page navigation on a phone and on a desktop: the page tree has 70+ pages, the last one must be
 // reachable, the open navigation must fit the screen and scroll, and nothing may overflow sideways.
 
-const LAST = "路線圖與提案"; // developers/roadmap, the last page of the tree (zh-TW)
+const LAST = "方向與提案"; // developers/roadmap, the last page of the tree (zh-TW)
 const MENU = "開啟導覽";
 
 async function open(page: Page, hash = "docs") {

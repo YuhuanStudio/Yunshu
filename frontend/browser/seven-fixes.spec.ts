@@ -159,8 +159,13 @@ test("the agent's + menu is worded, and Esc stops a run unless a dialog is open"
   await page.goto("/console/#/agent");
   // the row of the composer has its place once the agents are known
   await expect(page.getByTestId("agent-toolbar")).toContainText("Codex");
-  await page.getByRole("button", { name: "加入檔案與工具" }).click();
-  await expect(page.getByRole("menuitem", { name: "加入檔案" })).toBeVisible();
+  // the row is drawn once more when the models of the agent arrive, which shuts a menu opened before: press again
+  const item = page.getByRole("menuitem", { name: "加入檔案" });
+  await expect(async () => {
+    if (!(await item.isVisible()))
+      await page.getByRole("button", { name: "加入檔案與工具" }).click();
+    await expect(item).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await expect(page.getByText("Add files")).toHaveCount(0);
   await expect(page.getByText("持續工作")).toHaveCount(0);
   await page.keyboard.press("Escape");

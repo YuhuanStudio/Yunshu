@@ -73,7 +73,7 @@ for (const width of [1440, 402])
         localStorage.setItem("yunshu.console.theme", theme);
         localStorage.setItem("yunshu.console.locale", "en");
       }, theme);
-      await page.goto("/console/#/docs/api/chat-completions");
+      await page.goto("/console/#/docs/getting-started/quickstart");
       await expect(
         page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
       ).toBeVisible();
@@ -153,7 +153,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
         errors.push(error.message);
     });
     await page.goto(
-      `/console/?lang=${locale}#/docs/developers/serve-and-develop`,
+      `/console/?lang=${locale}#/docs/internals/request-lifecycle`,
     );
     await expect(
       page
@@ -182,7 +182,7 @@ test("deferred Fumadocs accordions retain their disclosure behavior", async ({
 }) => {
   await page.goto("/console/?lang=en#/docs/guides/troubleshooting");
   const trigger = page.getByRole("button", { name: /cannot import mlx/ });
-  const body = page.getByText(/MLX ships arm64 wheels only/);
+  const body = page.getByText(/The installation is broken or/);
   await expect(trigger).toBeVisible();
   await expect(body).toBeHidden();
   await trigger.click();
