@@ -146,17 +146,12 @@ yunshu launch claude      # or: codex, opencode
 
 ## 怎麼組成
 
-```mermaid
-flowchart TB
-  B["你的瀏覽器"] --> W["工作台<br/>對話、專案、代理、工作室、筆記、群組"]
-  W --> S
-  P["你的程式與代理"] --> S
-  subgraph E["引擎行程（8000 連接埠）"]
-    S["服務：API、工具與 MCP、網頁搜尋、檔案、金鑰"] --> M["引擎：語言、視覺、語音、圖片、影片<br/>排程、快取、記憶體（MLX、Metal）"]
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-TW/architecture-dark.webp">
+  <img src="docs/images/readme/zh-TW/architecture-light.webp" alt="瀏覽器連到 8100 連接埠的工作台，你的程式連到 8000 連接埠的引擎，兩者都在你的 Mac 上">
+</picture>
 
-目前你的 Mac 上跑兩個行程：工作台（8100 連接埠），以及內含服務的引擎（8000 連接埠）。引擎重新啟動時工作台照常運作。引擎可以在沒有螢幕的 Mac 上單獨執行，工作台也能使用另一台 Mac 的引擎。
+你的 Mac 上跑兩個行程：工作台（8100 連接埠），以及內含服務的引擎（8000 連接埠）。引擎重新啟動時工作台照常運作。引擎可以在沒有螢幕的 Mac 上單獨執行，工作台也能使用另一台 Mac 的引擎。
 
 引擎做的這些事，你會感覺得到：
 

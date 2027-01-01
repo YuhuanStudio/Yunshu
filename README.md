@@ -146,17 +146,12 @@ Text, vision, tools, JSON schema, embeddings, speech in and out, realtime voice,
 
 ## How it is built
 
-```mermaid
-flowchart TB
-  B["Your browser"] --> W["Workbench<br/>conversations, projects, agents, studio, notes, groups"]
-  W --> S
-  P["Your apps and agents"] --> S
-  subgraph E["Engine process, port 8000"]
-    S["Services: APIs, tools and MCP, web search, files, keys"] --> M["Engine: language, vision, speech, pictures, video<br/>scheduling, cache, memory (MLX, Metal)"]
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/en/architecture-dark.webp">
+  <img src="docs/images/readme/en/architecture-light.webp" alt="Your browser talks to the workbench on port 8100, your apps to the engine on port 8000; both run on your Mac">
+</picture>
 
-Two processes run on your Mac today: the workbench (port 8100) and the engine with its services (port 8000). The workbench stays up when the engine restarts. The engine runs alone on a Mac without a screen, and the workbench can use the engine of another Mac.
+Two processes run on your Mac: the workbench (port 8100) and the engine with its services (port 8000). The workbench stays up when the engine restarts. The engine runs alone on a Mac without a screen, and the workbench can use the engine of another Mac.
 
 What the engine does that you notice:
 

@@ -146,17 +146,12 @@ yunshu launch claude      # or: codex, opencode
 
 ## 结构
 
-```mermaid
-flowchart TB
-  B["你的浏览器"] --> W["工作台<br/>对话、项目、代理、工作室、笔记、群组"]
-  W --> S
-  P["你的程序和代理"] --> S
-  subgraph E["引擎进程（8000 端口）"]
-    S["服务：API、工具与 MCP、联网搜索、文件、密钥"] --> M["引擎：语言、视觉、语音、图片、视频<br/>调度、缓存、内存（MLX、Metal）"]
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/zh-CN/architecture-dark.webp">
+  <img src="docs/images/readme/zh-CN/architecture-light.webp" alt="浏览器连接 8100 端口的工作台，你的程序连接 8000 端口的引擎，两者都在你的 Mac 上">
+</picture>
 
-目前你的 Mac 上运行两个进程：工作台（8100 端口），以及包含服务层的引擎（8000 端口）。引擎重启时工作台照常运行。引擎可以在没有屏幕的 Mac 上单独运行，工作台也可以使用另一台 Mac 的引擎。
+你的 Mac 上运行两个进程：工作台（8100 端口），以及包含服务层的引擎（8000 端口）。引擎重启时工作台照常运行。引擎可以在没有屏幕的 Mac 上单独运行，工作台也可以使用另一台 Mac 的引擎。
 
 引擎做的这些事，你能感觉到：
 
