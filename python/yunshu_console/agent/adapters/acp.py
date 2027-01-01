@@ -166,7 +166,10 @@ def files_of(call: dict[str, Any], args: dict[str, Any]) -> list[str]:
         if isinstance(item, dict) and item.get("type") == "diff"
     ]
     found += [loc.get("path") for loc in call.get("locations") or []]
-    found += [args.get(k) for k in ("path", "file_path", "filePath", "notebook_path")]
+    found += [
+        args.get(k)
+        for k in ("path", "file_path", "filePath", "filepath", "notebook_path")
+    ]
     changes = args.get("changes")
     if isinstance(changes, dict):
         found += list(changes)

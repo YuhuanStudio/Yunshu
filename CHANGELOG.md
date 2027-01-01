@@ -215,6 +215,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Opencode's saved permission for project edits recognizes the path in its approval request; an edit outside the project or in its settings still asks, even when the call also lists an ordinary project file.
 - In Safari no letter is lost any more while the page follows the engine: about one in a hundred was, when a letter and news of the engine came in the same instant.
 - A message waiting for one agent session is sent to that session only, not to another one opened meanwhile, and Stop works while a session is being started.
 - Stop in a group, and cancelling a film right after it was ordered, stop the work in the engine too. A film that was stopped or deleted does not come back.
